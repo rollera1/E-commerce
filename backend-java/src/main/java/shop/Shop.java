@@ -18,11 +18,13 @@ public class Shop {
 
     @Bean
     DataSource database() {
-        var password = System.getenv("EC2_SHOP_DB_PASSWORD");
+        boolean test = "test".equals(System.getenv("EC2_MODE"));
+        String schema = test ? "ec2_shop" : "ec2_preview";
+        var password = System.getenv(test ? "EC2_SHOP_DB_PASSWORD" : "EC2_PREVIEW_DB_PASSWORD");
         if (password == null || password.isBlank()) throw new IllegalStateException("Missing shop database secret");
         var pool = new HikariDataSource();
-        pool.setJdbcUrl("jdbc:mysql://127.0.0.1:13307/ec2_shop?connectTimeout=3000&socketTimeout=8000");
-        pool.setUsername("ec2_app");
+        pool.setJdbcUrl("jdbc:mysql://127.0.0.1:13307/" + schema + "?connectTimeout=3000&socketTimeout=8000");
+        pool.setUsername(test ? "ec2_app" : "ec2_preview");
         pool.setPassword(password);
         pool.setMaximumPoolSize(6);
         pool.setConnectionTimeout(5000);
