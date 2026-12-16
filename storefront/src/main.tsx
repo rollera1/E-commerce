@@ -1,5 +1,6 @@
 import React, {useEffect, useState} from 'react'
 import {createRoot} from 'react-dom/client'
+import Checkout, {type Order} from './Checkout'
 import './store.css'
 
 type Product = {id:number,title:string,priceMinor:number}
@@ -15,6 +16,7 @@ const session = buyer+'/sessions'
 const empty:Cart = {version:0,items:[]}
 
 function Store() {
+  const [orders,setOrders] = useState<Order[]>([])
   const [account,setAccount] = useState('')
   const [cart,setCart] = useState<Cart>(empty)
   const [addresses,setAddresses] = useState<Address[]>([])
@@ -31,6 +33,8 @@ function Store() {
   function clear() {
     setAccount('')
     setCart(empty)
+    setOrders([])
+    setDetail(undefined)
     setAddresses([])
     edit(undefined)
     newId(crypto.randomUUID())
@@ -77,11 +81,27 @@ function Store() {
     if (status.ok) await restore()
   })},[])
 
+  async function showOrders() {
+    setOrders(await api(buyer+'/orders'))
+    setCart(await api(buyer+'/cart'))
+    setPanel('orders')
+  }
+
+  function act(id:number,action:string) {
+    void run(async()=>{
+      await api(buyer+'/orders/'+id+'/'+action,'POST')
+      await showOrders()
+    })
+  }
+
   function open(destination:string) {
     void run(async()=>{
       if (destination==='shop') return browse()
       if (!account) {setPanel('login');return}
-      if (destination==='cart') setCart(await api(buyer+'/cart'))
+      if (destination==='cart') {
+        setCart(await api(buyer+'/cart'))
+        setAddresses(await api(buyer+'/addresses'))
+      }
       if (destination==='addresses') {
         setAddresses(await api(buyer+'/addresses'))
         edit(undefined)
@@ -95,6 +115,7 @@ function Store() {
     void run(async()=>{
       if (!account) {setPanel('login');return}
       setCart(await api(buyer+'/cart/items/'+sku,'PUT',{version:cart.version,quantity}))
+      setAddresses(await api(buyer+'/addresses'))
       setPanel('cart')
     })
   }
@@ -110,6 +131,7 @@ function Store() {
     <header><button className="brand" onClick={()=>open('shop')}><i aria-hidden="true"/>Field Supply</button>
       <nav><button onClick={()=>open('shop')}>Shop</button>
         <button onClick={()=>open('addresses')}>{account?'Account':'Sign in'}</button>
+        {account&&<button onClick={()=>run(showOrders)}>Orders</button>}
         <button className="solid" onClick={()=>open('cart')}>Bag ({cart.items.reduce((s,l)=>s+l.quantity,0)})</button>
       </nav></header>
     <main>
@@ -158,7 +180,19 @@ function Store() {
           <nav><button aria-label="Decrease" disabled={l.quantity===1} onClick={()=>number(l.sku,l.quantity-1)}>−</button>
             {l.quantity}<button aria-label="Increase" disabled={l.quantity>=Math.min(99,l.available)} onClick={()=>number(l.sku,l.quantity+1)}>+</button>
             <button onClick={()=>number(l.sku,0)}>Remove</button></nav></div>)}
+        {!!cart.items.length && <Checkout key={cart.version} version={cart.version} addresses={addresses}
+          usd={usd} api={api} run={run} manage={()=>open('addresses')} done={showOrders}/>}
         <button onClick={()=>open('shop')}>Continue shopping</button></>}
+      {panel==='orders' && <><h1>Your orders</h1>
+        {!orders.length && <p>No orders yet.</p>}
+        {orders.map(o=><div className="line" key={o.id}>
+          <b>Order #{o.id}</b><span>{usd(o.totalMinor)}</span><span>{o.status}</span>
+          {o.tracking && <span>Tracking {o.tracking}</span>}
+          {o.status==='PENDING' && <>
+            <button className="solid" onClick={()=>act(o.id,'test-payment')}>Simulate payment</button>
+            <button onClick={()=>act(o.id,'cancel')}>Cancel order</button></>}
+          {o.status==='SHIPPED' && <button onClick={()=>act(o.id,'complete')}>Confirm receipt</button>}
+        </div>)}</>}
       {panel==='addresses' && <><div className="heading"><h1>Shipping addresses</h1>
         <button onClick={()=>run(async()=>{await api(session+'/current','DELETE');clear()})}>Sign out</button></div>
         <article><div><strong>{account}</strong>

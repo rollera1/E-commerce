@@ -23,7 +23,8 @@ class ShopTests(unittest.TestCase):
         config = {"EC2_MODE": "test", "EC2_ADMIN_HASH": salt.hex() + ":" + digest.hex(),
                   "EC2_SHOP_DB_PASSWORD": os.environ["EC2_SHOP_DB_PASSWORD"]}
         java = Path(os.environ["JAVA_HOME"]) / "bin/java"
-        process = subprocess.Popen([str(java), "-jar", str(jar), "--server.port=0"],
+        options = ["-Dshop.test.ttl=0"] if os.getenv("EXPIRE_TEST") else []
+        process = subprocess.Popen([str(java), *options, "-jar", str(jar), "--server.port=0"],
                                    env={**{k: os.environ[k] for k in ("SystemRoot", "TEMP", "PATH")
                                            if k in os.environ}, **config},
                                    cwd=jar.parent, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -212,6 +213,100 @@ class ShopTests(unittest.TestCase):
         self.assertEqual(self.call("GET", public)[0], 404)
         self.assertEqual(self.call("GET", public + "/image")[0], 404)
         self.assertEqual(json.loads(self.call("GET", search)[2]), [])
+
+    def test_orders(self):
+        import uuid
+        from concurrent.futures import ThreadPoolExecutor
+        admin = self.login()
+        base = "/api/buyer"
+        route = base + "/orders"
+        catalog = "/api/admin/products"
+        sku = secrets.token_hex(8).upper()
+        draft = dict(sourceKey=sku, generationKey="one", baseVersion=0, currency="USD",
+                     title=sku, description="Test", image=PNG,
+                     variants=[dict(sku=sku, label="Red", price="12.25", stock=1)])
+        pid = json.loads(self.call("POST", catalog, draft, admin)[2])["id"]
+        product = f"{catalog}/{pid}"
+
+        def change(action):
+            self.assertEqual(self.call("POST", product+"/"+action, {"version": 1}, admin)[0], 200)
+
+        def stock():
+            v = json.loads(self.call("GET", product, cookie=admin)[2])["variants"][0]
+            return v["onHand"], v["reserved"]
+
+        change("approve")
+        change("publish")
+        self.addCleanup(change, "withdraw")
+
+        def prepare():
+            info = dict(handle=secrets.token_hex(8), password=secrets.token_hex(10))
+            self.assertEqual(self.call("POST", base+"/accounts", info)[0], 201)
+            cookie = self.call("POST", base+"/sessions", info)[1].split(";")[0]
+            self.addCleanup(self.call, "DELETE", base+"/sessions/current", None, cookie)
+            addr = str(uuid.uuid4())
+            address = dict(recipient="Demo", street="1 Test", city="Sample", state="NY", zip="10001", country="US")
+            self.assertEqual(self.call("PUT", base+"/addresses/"+addr, address, cookie)[0], 200)
+            cart = base+"/cart/items/"+sku
+            self.assertEqual(self.call("PUT", cart, dict(version=0, quantity=1), cookie)[0], 200)
+            body = dict(addressId=addr, version=1, requestKey=str(uuid.uuid4()))
+            response = self.call("POST", base+"/quote", body, cookie)
+            self.assertEqual(response[0], 200)
+            quote = json.loads(response[2])
+            self.assertEqual(quote["totalMinor"], 1725)
+            return cookie, body | {"quote": quote["quote"]}
+
+        a, first = prepare()
+        self.assertEqual(self.call("POST", route, first | {"quote": "changed"}, a)[0], 409)
+        self.assertEqual(stock(), (1, 0))
+        result = self.call("POST", route, first, a)
+        self.assertEqual(result[0], 200)
+        order = json.loads(result[2])
+        path = route + "/" + str(order["id"])
+        self.assertEqual(stock(), (1, 1))
+        if os.getenv("EXPIRE_TEST"):
+            for _ in range(2):
+                paid = self.call("POST", path+"/test-payment", cookie=a)
+                self.assertEqual(json.loads(paid[2])["status"], "EXPIRED")
+            self.assertEqual(stock(), (1, 0))
+            return
+
+        for _ in range(2):
+            self.assertEqual(json.loads(self.call("POST", route, first, a)[2])["id"], order["id"])
+        self.assertEqual(self.call("POST", route, first | {"quote": "changed"}, a)[0], 409)
+        self.assertEqual(self.call("POST", route, first | {"requestKey": str(uuid.uuid4())}, a)[0], 409)
+        for _ in range(2):
+            self.assertEqual(self.call("POST", path+"/cancel", cookie=a)[0], 200)
+        self.assertEqual(stock(), (1, 0))
+        b, second = prepare()
+        item = base+"/cart/items/"+sku
+        self.assertEqual(self.call("PUT", item, dict(version=2, quantity=1), a)[0], 200)
+        first.update(version=3, requestKey=str(uuid.uuid4()))
+        first["quote"] = json.loads(self.call("POST", base+"/quote", first, a)[2])["quote"]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(lambda pair: self.call("POST", route, pair[1], pair[0]), [(a, first), (b, second)]))
+        self.assertEqual(sorted(r[0] for r in results), [200, 409])
+        winner = 0 if results[0][0]==200 else 1
+        owner, other = (a,b) if winner==0 else (b,a)
+        oid = json.loads(results[winner][2])["id"]
+        path = f"{route}/{oid}"
+        ship = f"/api/admin/orders/{oid}/shipments"
+        self.assertEqual(self.call("GET", path, cookie=other)[0], 404)
+        self.assertEqual(self.call("POST", path+"/test-payment", cookie=other)[0], 404)
+        self.assertEqual(self.call("POST", ship, cookie=admin)[0], 409)
+        self.assertEqual(stock(), (1, 1))
+        for _ in range(3):
+            paid = self.call("POST", path+"/test-payment", cookie=owner)
+            self.assertEqual(json.loads(paid[2])["status"], "PAID")
+        self.assertEqual(stock(), (0, 0))
+        self.assertEqual(self.call("POST", ship, cookie=owner)[0], 401)
+        self.assertEqual(self.call("POST", ship, cookie=admin)[0], 200)
+        self.assertEqual(self.call("POST", ship, cookie=admin)[0], 409)
+        self.assertEqual(self.call("POST", path+"/complete", cookie=owner)[0], 200)
+        final = json.loads(self.call("GET", path, cookie=owner)[2])
+        self.assertEqual(final["status"], "COMPLETED")
+        self.assertEqual(final["tracking"], "DEMO-"+str(oid))
+        self.assertEqual(self.call("PUT", item, dict(version=1 if other==b else 3, quantity=0), other)[0], 200)
 
     def test_rotation_and_logout(self):
         old = self.login()
