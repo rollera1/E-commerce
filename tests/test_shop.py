@@ -10,6 +10,9 @@ import re
 import unittest
 
 
+PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+
+
 class ShopTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -64,13 +67,77 @@ class ShopTests(unittest.TestCase):
                         {"Host": "example.invalid"}, {"Origin": "null"}, {"X-Shop-Request": ""}]:
             self.assertEqual(self.call("POST", body={"password": self.password}, **headers)[0], 403)
 
+    def test_buyer_cart(self):
+        from concurrent.futures import ThreadPoolExecutor
+        base = "/api/buyer"
+        cart = base + "/cart"
+        login = base + "/sessions"
+        admin = self.login()
+        self.assertEqual(self.call("GET", cart, cookie=admin)[0], 401)
+
+        def register():
+            info = {"handle": secrets.token_hex(8), "password": secrets.token_hex(10)}
+            self.assertEqual(self.call("POST", base + "/accounts", info)[0], 201)
+            self.assertEqual(self.call("POST", base + "/accounts", info)[0], 409)
+            bad = dict(info, password=secrets.token_hex(10))
+            self.assertEqual(self.call("POST", login, bad)[0], 401)
+            status, cookie, _ = self.call("POST", login, info)
+            self.assertEqual(status, 200)
+            self.assertIn("HttpOnly", cookie)
+            self.assertIn("SameSite=Strict", cookie)
+            return cookie.split(";")[0]
+
+        a, b = register(), register()
+        self.assertEqual(self.call("GET", "/api/admin/products/1", cookie=a)[0], 401)
+        sku = secrets.token_hex(8).upper()
+        product = "/api/admin/products"
+        draft = dict(sourceKey=sku, generationKey="cart", baseVersion=0, currency="USD",
+                     title=sku, description="Test", image=PNG,
+                     variants=[dict(sku=sku, label="S", price="9.95", stock=3)])
+        pid = json.loads(self.call("POST", product, draft, admin)[2])["id"]
+        item = cart + "/items/" + sku
+
+        def put(cookie, version, quantity):
+            return self.call("PUT", item, dict(version=version, quantity=quantity), cookie)
+
+        def get(cookie):
+            result = self.call("GET", cart + "?buyerId=1", cookie=cookie)
+            self.assertEqual(result[0], 200)
+            return json.loads(result[2])
+
+        def transition(action):
+            path = f"{product}/{pid}/{action}"
+            self.assertEqual(self.call("POST", path, {"version": 1}, admin)[0], 200)
+
+        self.assertEqual(put(a, 0, 1)[0], 404)
+        transition("approve")
+        transition("publish")
+        self.assertEqual(put(a, 0, 100)[0], 400)
+        self.assertEqual(put(a, 0, 4)[0], 409)
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            statuses = list(executor.map(lambda n: put(a, 0, n)[0], [1, 2]))
+        self.assertEqual(sorted(statuses), [200, 409])
+        quantity = get(a)["items"][0]["quantity"]
+        self.assertEqual(json.loads(put(a, 1, quantity)[2])["version"], 1)
+        self.assertEqual(get(b), {"version": 0, "items": []})
+        self.assertEqual(put(b, 0, 3)[0], 200)
+        self.assertEqual(get(a)["items"][0]["quantity"], quantity)
+        self.assertEqual(put(a, 1, 0)[0], 200)
+        self.assertEqual(get(b)["items"][0]["quantity"], 3)
+        transition("withdraw")
+        self.assertEqual(get(b)["items"][0]["available"], 0)
+        self.assertEqual(put(b, 1, 0)[0], 200)
+        for cookie in a, b:
+            self.assertEqual(self.call("DELETE", login + "/current", cookie=cookie)[0], 200)
+            self.assertEqual(self.call("GET", cart, cookie=cookie)[0], 401)
+
     def test_catalog(self):
         import base64
         from concurrent.futures import ThreadPoolExecutor
         key = secrets.token_hex(8).upper()
         cookie = self.login()
         path = "/api/admin/products"
-        png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        png = PNG
         sku = {"sku": key, "label": "One", "price": "10.15", "stock": 1}
         draft = dict(sourceKey=key, generationKey="first", baseVersion=0, currency="USD",
                      title=key, description="Test", image=png, variants=[sku])
@@ -86,6 +153,11 @@ class ShopTests(unittest.TestCase):
             with self.subTest(invalid=patch):
                 self.assertEqual(post(draft | patch)[0], 400)
         result = post(draft)
+        index = json.loads(self.call("GET", path, cookie=cookie)[2])
+        self.assertEqual(index["currency"], "USD")
+        self.assertEqual(index["items"][0]["title"], key)
+        preview = self.call("GET", path + "/" + str(index["items"][0]["id"]), cookie=cookie)
+        self.assertEqual(json.loads(preview[2])["variants"][0]["stockVersion"], 1)
         self.assertEqual(result[0], 200, result[2])
         self.assertEqual(post(draft)[2], result[2])
         self.assertEqual(post(dict(draft, title="Other"))[0], 409)

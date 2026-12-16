@@ -143,6 +143,16 @@ class Catalog {
         return view(id, live.getFirst(), false);
     }
 
+    @GetMapping("/api/admin/products")
+    Map<String,Object> index(@RequestParam(defaultValue="0") int page) {
+        if (page < 0) throw new ResponseStatusException(BAD_REQUEST);
+        return Map.of("currency", currency, "items", db.queryForList("""
+                SELECT p.id,p.published,r.version,r.title,r.state FROM product p
+                JOIN product_revision r ON r.product_id=p.id AND r.version=p.latest
+                ORDER BY p.id DESC LIMIT 20 OFFSET ?
+                """, page * 20L));
+    }
+
     @GetMapping("/api/admin/products/{id}")
     Map<String,Object> preview(@PathVariable long id) {
         return view(id, (Integer)lock(id).get("latest"), true);

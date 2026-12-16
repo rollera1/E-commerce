@@ -37,7 +37,8 @@ final class AdminBoundary extends OncePerRequestFilter {
         }
         boolean assets = read && (path.equals("/") || path.equals("/index.html")
                 || path.matches("/assets/[a-zA-Z0-9_-]+[.](js|css)"));
-        if (!assets && !path.equals(AdminSession.PATH) && !AdminSession.active(request)) {
+        boolean buyer = path.matches("/api/buyer/(accounts|sessions(/current)?|cart(/items/[A-Z0-9_-]+)?)");
+        if (!buyer && !assets && !path.equals(AdminSession.PATH) && !AdminSession.active(request)) {
             response.setStatus(401);
             return;
         }

@@ -1,5 +1,6 @@
 import {useEffect, useState} from 'react'
 import {createRoot} from 'react-dom/client'
+import Catalog from './Catalog'
 import './style.css'
 
 function Workspace() {
@@ -30,9 +31,10 @@ function Workspace() {
   }
 
   useEffect(() => { void session('GET') }, [])
-  return <main><small>STORE OPS　/　商家端</small>
-    <h1>{loggedIn ? '商家工作台' : '商家登录'}</h1>
-    {loggedIn ? <button disabled={busy} onClick={() => session('DELETE')}>退出登录</button> :
+  if (loggedIn) return <Catalog exit={() => session('DELETE')} expired={() => setLoggedIn(false)} error={message}/>
+  return <main className="login"><strong>商家工作台</strong>
+    <h1>商家登录</h1>
+
       <form onSubmit={event => {
         event.preventDefault()
         const form = event.currentTarget
@@ -42,7 +44,7 @@ function Workspace() {
         <label>商家口令<input name="password" type="password" autoComplete="current-password"
           required minLength={12} maxLength={128}/></label>
         <button disabled={busy}>登录</button>
-      </form>}
+      </form>
     <p role="status">{message}</p>
   </main>
 }
