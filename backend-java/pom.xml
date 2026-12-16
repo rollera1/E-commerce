@@ -42,6 +42,7 @@
     <resources>
       <resource><directory>src/main/resources</directory></resource>
       <resource><directory>../admin-web/dist</directory><targetPath>static</targetPath></resource>
+      <resource><directory>../storefront/dist</directory><targetPath>static/shop</targetPath></resource>
     </resources>
     <plugins>
       <plugin>

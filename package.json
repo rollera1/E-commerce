@@ -4,8 +4,8 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && vite build && vite build ../storefront",
-    "dev": "vite --host 127.0.0.1 --port 5185 --strictPort"
+    "build": "tsc --noEmit && vite build admin-web && vite build storefront --base=/shop/",
+    "dev": "vite admin-web --host 127.0.0.1 --port 5185 --strictPort"
   },
   "dependencies": {
     "react": "19.2.8",

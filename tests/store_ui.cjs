@@ -1,0 +1,51 @@
+const {chromium} = require('playwright')
+const {randomBytes} = require('node:crypto')
+const assert = require('node:assert/strict')
+
+async function check(browser, width) {
+  const page = await browser.newPage({viewport:{width,height:850}})
+  const errors = []
+  page.on('pageerror', err=>errors.push(err.message))
+  const button = name=>page.getByRole('button',{name,exact:true}).click()
+  const fill = (name,text)=>page.locator('[name='+name+']').fill(text)
+  const fits = async()=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  const url = 'http://127.0.0.1:'+Number(process.argv[2])+'/shop/index.html'
+  await page.goto(url)
+  await fill('q',process.argv[3])
+  await button('Search')
+  await page.locator('.tile').filter({hasText:process.argv[3]}).click()
+  await page.getByText('$9.95',{exact:true}).waitFor()
+  await fits()
+  await button('Sign in to add')
+  await button('Create an account')
+  await fill('handle',randomBytes(8).toString('hex'))
+  await fill('password',randomBytes(16).toString('hex'))
+  await button('Create account')
+  await button('Add to bag')
+  await button('Increase')
+  await page.getByText('$19.90',{exact:true}).waitFor()
+  await fits()
+  await button('Remove')
+  await page.getByText('Your bag is empty.').waitFor()
+  await button('Account')
+  for (const [key,value] of Object.entries({recipient:'Test Buyer',street:'1 Sample Street',city:'Demo',state:'ma',zip:'01234'}))
+    await fill(key,value)
+  await button('Save address')
+  await page.getByText('Address saved.').waitFor()
+  await page.getByText(/Demo, MA 01234/).waitFor()
+  await fits()
+  await page.reload()
+  await button('Account')
+  await page.getByText(/Demo, MA 01234/).waitFor()
+  await button('Sign out')
+  await page.getByRole('heading',{name:'Sign in'}).waitFor()
+  assert.deepEqual(errors,[])
+  console.log(width,'OK')
+  await page.close()
+}
+
+;(async()=>{
+  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH})
+  try {for (const width of [1366,390]) await check(browser,width)}
+  finally {await browser.close()}
+})().catch(err=>{console.error(err);process.exitCode=1})

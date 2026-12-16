@@ -13,11 +13,10 @@ import static org.springframework.http.HttpStatus.*;
 class Catalog {
     private final JdbcTemplate db;
 
-    private final String currency;
+    private static final String currency = "USD";
 
-    Catalog(JdbcTemplate db, @org.springframework.beans.factory.annotation.Value("${EC2_SHOP_CURRENCY:}") String currency) {
+    Catalog(JdbcTemplate db) {
         this.db = db;
-        this.currency = currency;
     }
 
     record Version(long id, int version) {}
@@ -27,8 +26,8 @@ class Catalog {
     @PostMapping("/api/admin/products")
     Version create(@RequestBody Draft draft) {
         draft.validate();
-        if (currency.isBlank()) throw new ResponseStatusException(SERVICE_UNAVAILABLE);
-        if (!currency.equals(draft.currency())) throw new ResponseStatusException(BAD_REQUEST);
+
+
         db.update("INSERT INTO product(source_key,currency) VALUES (?,?) ON DUPLICATE KEY UPDATE id=id",
                 draft.sourceKey(), draft.currency());
         long id = db.queryForObject("SELECT id FROM product WHERE source_key=? FOR UPDATE", Long.class, draft.sourceKey());
@@ -134,6 +133,16 @@ class Catalog {
                 WHERE LOCATE(?,r.title)>0 GROUP BY p.id,p.currency,r.version,r.title
                 ORDER BY p.id DESC LIMIT 20 OFFSET ?
                 """, q, 20L * page);
+    }
+
+    @GetMapping(value="/api/store/products/{id}/image", produces="image/png")
+    byte[] image(@PathVariable long id) {
+        var images = db.queryForList("""
+                SELECT r.image FROM product p JOIN product_revision r ON r.product_id=p.id
+                WHERE p.id=? AND r.version=p.published
+                """, byte[].class, id);
+        if (images.isEmpty()) throw new ResponseStatusException(NOT_FOUND);
+        return images.getFirst();
     }
 
     @GetMapping("/api/store/products/{id}")

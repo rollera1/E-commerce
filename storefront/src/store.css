@@ -1,0 +1,43 @@
+* {box-sizing:border-box}
+body {margin:0;color:#142f2d;background:#fafbf8;font:16px/1.5 "Segoe UI",sans-serif}
+fieldset {border:0;padding:0;margin:auto;width:min(1220px,92%);min-width:0}
+header,nav,.heading,.line,.search,.brand {display:flex;align-items:center;gap:1rem;flex-wrap:wrap}
+header,.heading,.line {justify-content:space-between}
+header,footer {padding:1.5rem 0;border-bottom:1px solid #c5d2ce}
+footer {border-top:1px solid #c5d2ce;border-bottom:0;font-size:.87rem}
+button,input {color:inherit;background:none;border:none;font:inherit;padding:.65rem .8rem;border-radius:.45rem}
+button {cursor:pointer;font-weight:600}
+button:hover {background:#dfebe2}
+button:disabled {opacity:.55;cursor:default}
+:focus-visible {outline:3px solid #298195;outline-offset:3px}
+.solid,.search button {background:#143e37;color:white;padding-inline:1.3rem}
+.solid:hover,.search button:hover {background:#236754}
+.brand {font-size:1.5rem;letter-spacing:-.04em;padding-left:0;gap:.55rem}
+i {width:1.5rem;height:1.5rem;background:repeating-linear-gradient(130deg,#16765b 0 4px,transparent 4px 7px);border-radius:50% 5%}
+main {min-height:68vh;padding:1rem 0 4rem;overflow-wrap:anywhere}
+[role=status] {min-height:2rem;color:#985226}
+h1 {font:500 clamp(2.1rem,5vw,4.4rem)/1.08 Georgia,serif;letter-spacing:-.05em;margin:.5rem 0}
+.heading {margin-bottom:2.6rem}
+input {border:1px solid #98b2a9;background:white;min-width:0;width:100%}
+.search {flex-wrap:nowrap;gap:.5rem}
+.grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(245px,100%),1fr));gap:2rem 1rem}
+.tile {text-align:left;display:grid;gap:.4rem;font-weight:400;padding:.4rem}
+img {width:100%;aspect-ratio:1;object-fit:contain;background:#edf2ed;border-radius:.55rem}
+.empty {text-align:center;padding:6rem 1rem;background:#ebf1ea;border-radius:1rem}
+article {display:grid;grid-template-columns:1fr 1fr;gap:5vw}
+article>* {min-width:0}
+.line {padding:1rem 0;border-block-start:1px solid #ccd8d1}
+.line b {flex:1}
+p {white-space:pre-wrap}
+.narrow {max-width:27rem;margin:auto;display:grid;gap:1rem;width:100%}
+.narrow h1 {font-size:3rem}
+.narrow label {font-weight:600;font-size:.9rem}
+.narrow input {display:block;margin-top:.3rem;font-size:1rem;font-weight:400}
+@media(max-width:720px){
+ article {grid-template-columns:1fr}
+ header {padding:1rem 0;gap:.25rem}
+ nav {gap:.2rem;justify-content:space-between;width:100%}
+ .heading {margin-bottom:1rem}
+ .search {width:100%}
+ .line {gap:.6rem}
+}

@@ -19,7 +19,7 @@ record Draft(String sourceKey, String generationKey, Integer baseVersion, String
 
     void validate() {
         require(key(sourceKey) && key(generationKey) && baseVersion != null && baseVersion >= 0);
-        require(currency != null && currency.matches("USD|CNY|GBP"));
+        require("USD".equals(currency));
         require(text(title, 180) && text(description, 5000));
         require(image != null && image.length >= 24 && image.length <= 512000);
         require(Arrays.equals(Arrays.copyOf(image, 8), new byte[]{-119,80,78,71,13,10,26,10}));

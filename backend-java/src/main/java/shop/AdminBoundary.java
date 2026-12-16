@@ -19,7 +19,7 @@ final class AdminBoundary extends OncePerRequestFilter {
             throws ServletException, IOException {
         String path = request.getRequestURI();
         boolean read = request.getMethod().equals("GET");
-        if (read && path.matches("/api/store/products(/[0-9]+)?")) {
+        if (read && path.matches("/api/store/products(/[0-9]+(/image)?)?")) {
             chain.doFilter(request, response);
             return;
         }
@@ -36,8 +36,8 @@ final class AdminBoundary extends OncePerRequestFilter {
             return;
         }
         boolean assets = read && (path.equals("/") || path.equals("/index.html")
-                || path.matches("/assets/[a-zA-Z0-9_-]+[.](js|css)"));
-        boolean buyer = path.matches("/api/buyer/(accounts|sessions(/current)?|cart(/items/[A-Z0-9_-]+)?)");
+                || path.equals("/shop/index.html") || path.matches("/(shop/)?assets/[a-zA-Z0-9_-]+[.](js|css)"));
+        boolean buyer = path.matches("/api/buyer/(accounts|addresses(/[0-9a-f-]+)?|sessions(/current)?|cart(/items/[A-Z0-9_-]+)?)");
         if (!buyer && !assets && !path.equals(AdminSession.PATH) && !AdminSession.active(request)) {
             response.setStatus(401);
             return;

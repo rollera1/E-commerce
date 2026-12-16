@@ -20,7 +20,7 @@ class ShopTests(unittest.TestCase):
         cls.password = secrets.token_hex(16)
         salt = secrets.token_bytes(16)
         digest = hashlib.pbkdf2_hmac("sha256", cls.password.encode(), salt, 600000)
-        config = {"EC2_MODE": "test", "EC2_SHOP_CURRENCY": "USD", "EC2_ADMIN_HASH": salt.hex() + ":" + digest.hex(),
+        config = {"EC2_MODE": "test", "EC2_ADMIN_HASH": salt.hex() + ":" + digest.hex(),
                   "EC2_SHOP_DB_PASSWORD": os.environ["EC2_SHOP_DB_PASSWORD"]}
         java = Path(os.environ["JAVA_HOME"]) / "bin/java"
         process = subprocess.Popen([str(java), "-jar", str(jar), "--server.port=0"],
@@ -88,6 +88,20 @@ class ShopTests(unittest.TestCase):
             return cookie.split(";")[0]
 
         a, b = register(), register()
+        import uuid
+        addresses = base + "/addresses"
+        example = dict(recipient="Sample Buyer", street="1 Test St", city="Demo",
+                       state="MA", zip="01234-6789", country="US")
+        for owner, other in ((a, b), (b, a)):
+            route = addresses + "/" + str(uuid.uuid4())
+            for invalid in [dict(state="XX"), dict(country="CA"), dict(zip="1234"), dict(city=" ")]:
+                self.assertEqual(self.call("PUT", route, example | invalid, owner)[0], 400)
+            for _ in range(2):
+                self.assertEqual(self.call("PUT", route, example, owner)[0], 200)
+            self.assertEqual(len(json.loads(self.call("GET", addresses, cookie=owner)[2])), 1)
+            self.assertEqual(self.call("GET", route, cookie=other)[0], 404)
+            self.assertEqual(self.call("GET", route, cookie=admin)[0], 401)
+            self.assertEqual(json.loads(self.call("GET", route, cookie=owner)[2])["zip"], "01234-6789")
         self.assertEqual(self.call("GET", "/api/admin/products/1", cookie=a)[0], 401)
         sku = secrets.token_hex(8).upper()
         product = "/api/admin/products"
@@ -184,6 +198,7 @@ class ShopTests(unittest.TestCase):
         self.assertEqual(view["variants"][0]["priceMinor"], 1015)
         self.assertNotIn("onHand", view["variants"][0])
         self.assertEqual(base64.b64decode(view["image"]), base64.b64decode(png))
+        self.assertEqual(self.call("GET", public + "/image")[2], base64.b64decode(png))
         search = "/api/store/products?q=" + key
         self.assertEqual(len(json.loads(self.call("GET", search)[2])), 1)
         revision = dict(draft, generationKey="second", baseVersion=1, title="Second")
@@ -195,6 +210,7 @@ class ShopTests(unittest.TestCase):
         self.assertEqual(action("withdraw", 2), 200)
         self.assertEqual(action("publish", 2), 409)
         self.assertEqual(self.call("GET", public)[0], 404)
+        self.assertEqual(self.call("GET", public + "/image")[0], 404)
         self.assertEqual(json.loads(self.call("GET", search)[2]), [])
 
     def test_rotation_and_logout(self):
@@ -206,6 +222,30 @@ class ShopTests(unittest.TestCase):
         for _ in range(2):
             self.assertEqual(self.call("DELETE", cookie=new)[0], 200)
         self.assertFalse(json.loads(self.call("GET", cookie=new)[2])["authenticated"])
+
+    @unittest.skipUnless(os.getenv("SHOP_UI"), "单独启用浏览器测试")
+    def test_store_ui(self):
+        admin = self.login()
+        key = secrets.token_hex(8).upper()
+        draft = dict(sourceKey=key, generationKey="browser", baseVersion=0, currency="USD",
+                     title=key, description="Sample", image=PNG,
+                     variants=[dict(sku=key, label="Small", price="9.95", stock=5)])
+        path = "/api/admin/products"
+        pid = json.loads(self.call("POST", path, draft, admin)[2])["id"]
+
+        def change(action):
+            result = self.call("POST", f"{path}/{pid}/{action}", {"version": 1}, admin)
+            self.assertEqual(result[0], 200)
+
+        change("approve")
+        change("publish")
+        try:
+            env = {k: os.environ[k] for k in ("SystemRoot", "TEMP", "PATH", "NODE_PATH", "CHROMIUM_PATH",
+                                               "USERPROFILE", "LOCALAPPDATA") if k in os.environ}
+            subprocess.run(["node", str(Path(__file__).with_name("store_ui.cjs")), str(self.port), key],
+                           env=env, check=True, timeout=240)
+        finally:
+            change("withdraw")
 
     def test_z_throttle(self):
         for status in [401] * 5 + [429]:
