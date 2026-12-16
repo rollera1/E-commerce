@@ -1,0 +1,9 @@
+body { margin:0; background:#f2f5f2; color:#183c34; font:16px system-ui,sans-serif }
+main { max-width:23rem; margin:14vh auto; padding:2rem }
+small { letter-spacing:.13em; font-weight:650 }
+h1 { margin:1rem 0 2rem }
+input,button { box-sizing:border-box; width:100%; padding:.85rem; margin:.6rem 0; font:inherit; border-radius:.5rem }
+input { border:1px solid #78908b }
+button { color:white; background:#12624e; border:none; cursor:pointer }
+button:disabled { opacity:.6 }
+p { color:#9b342e }
