@@ -15,6 +15,17 @@ PAGE = dict(code=200, data=dict(content=[]))
 
 
 class TransportTests(unittest.TestCase):
+    def test_diagnostics(self):
+        from urllib.error import URLError
+        from http.client import IncompleteRead
+        for error, name in [(URLError(TimeoutError()),"TIMEOUT"),(URLError("private"),"CONNECT_ERROR"),
+                            (IncompleteRead(b"private"),"TRUNCATED_RESPONSE"),
+                            (ConnectionResetError(),"CONNECTION_LOST"),(ValueError(),"INVALID_RESPONSE")]:
+            with patch("providers.build_opener") as client:
+                client.return_value.open.side_effect = error
+                with self.assertRaisesRegex(ExternalError, "^"+name+"$"):
+                    call("https://example.invalid", {})
+
     def test_timeout(self):
         with patch("providers.build_opener") as client:
             client.return_value.open.side_effect = TimeoutError()

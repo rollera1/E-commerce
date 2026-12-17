@@ -18,12 +18,41 @@ const base = 'http://127.0.0.1:18120'
     await page.locator('[name=password]').fill(password)
     await page.getByRole('button',{name:'登录'}).click()
     await page.getByRole('button',{name:'选品与文案'}).click()
+    const api=base+'/api/admin/copy'
+    if(process.argv[3]==='--history') {
+      const rows=await (await page.request.get(api)).json()
+      const failed=rows.find(row=>row.state==='FAILED'&&row.parent&&row.live)
+      assert.ok(failed)
+      await page.getByRole('button',{name:new RegExp(failed.id.slice(0,8))}).click()
+      await page.getByText(/请先核对用量/).waitFor()
+      await page.getByRole('button',{name:'查看父版本'}).click()
+      await page.getByRole('heading',{name:/已退回/}).waitFor()
+      const approved=rows.find(row=>row.state==='APPROVED'&&row.parent===failed.parent)
+      assert.ok(approved)
+      await page.getByRole('button',{name:new RegExp(approved.id.slice(0,8))}).click()
+      await page.getByRole('button',{name:'创建待审草稿'}).waitFor()
+      await page.getByRole('button',{name:'退出登录'}).click()
+      await page.getByText('商家登录').waitFor()
+      assert.equal((await page.request.get(api+'/'+approved.id)).status(),401)
+      console.log('history PASS')
+      return
+    }
+    const resume=process.argv[3]==='--revise'
+    let initial,first
+    if(resume) {
+      assert.match(process.argv[4],/^[a-f0-9-]{36}$/)
+      initial=await (await page.request.get(api+'/'+process.argv[4])).json()
+      assert.equal(initial.state,'REJECTED')
+      first=initial.report.result.snapshot
+      assert.equal(first.source,'CJ')
+      await page.getByRole('button',{name:new RegExp(initial.id.slice(0,8))}).click()
+    } else {
     await page.locator('[name=keyword]').fill('帮我找一款白色台灯，预算20美元')
     const response=page.waitForResponse(endpoint,{timeout:65000})
     await page.getByRole('button',{name:/查询 CJ/}).click()
     const report=await (await response).json()
     assert.ok(report.result?.items?.length,report.error||'No matches')
-    const first=report.result.items[0]
+    first=report.result.items[0]
     assert.equal(Number(report.result.maxUsd),20)
     assert.match(first.name,/white/i)
     assert.ok(Number(first.usd)<=20)
@@ -35,6 +64,64 @@ const base = 'http://127.0.0.1:18120'
     assert.equal(await confirm.count(),0)
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
     console.log('CJ search PASS',report.result.items.length,report.durationMs)
+    }
+    if(process.argv[3]==='--review'||resume) {
+      const click=name=>page.getByRole('button',{name,exact:true}).click()
+      const generate=async name=>{
+        const pending=page.waitForResponse(r=>r.url()===api&&r.request().method()==='POST')
+        await click(name)
+        const started=await (await pending).json()
+        assert.ok(started.id)
+        await page.getByRole('heading',{name:new RegExp('^(待审核|失败) · '+first.id+'$')}).waitFor({timeout:190000})
+        const job=await (await page.request.get(api+'/'+started.id)).json()
+        assert.equal(job.state,'PENDING',job.report?.error)
+        const facts=job.report.result.snapshot
+        assert.equal(facts.id,first.id)
+        assert.ok(facts.variants.every(v=>v.country==='US'&&v.warehouse>0&&Number(v.usd)<=20))
+        console.log('PENDING',job.report.result.tokens)
+        return job
+      }
+      if(!resume) {
+        await page.getByText(first.name,{exact:false}).first().click()
+        initial=await generate('确认选品并调用模型')
+        await page.locator('[name=reason]').fill('Start with USB power. Keep the title under 65 characters.')
+        await click('退回')
+      }
+      const revision=await generate('调用模型返修')
+      assert.equal(revision.parent,initial.id)
+      assert.equal(revision.report.result.sha256,initial.report.result.sha256)
+      assert.notEqual(revision.report.result.content.description,initial.report.result.content.description)
+      await click('查看父版本')
+      await page.getByRole('heading',{name:/已退回/}).waitFor()
+      await page.getByRole('button',{name:new RegExp(revision.id.slice(0,8))}).click()
+      await click('通过文案审核')
+      const image=await page.evaluate(()=>{
+        const c=document.createElement('canvas')
+        c.width=c.height=480
+        const g=c.getContext('2d')
+        g.fillStyle='#334652';g.fillRect(0,0,480,480)
+        g.strokeStyle='#fff';g.lineWidth=16;g.lineCap='round'
+        g.beginPath();g.moveTo(155,375);g.lineTo(325,375)
+        for(const s of [-1,1]) {
+          g.moveTo(240,375);g.bezierCurveTo(240,230,240+s*185,250,240+s*120,126)
+          g.quadraticCurveTo(240+s*65,55,240+s*20,145)
+        }
+        g.stroke();g.fillStyle='#fff';g.font='18px sans-serif'
+        g.textAlign='center';g.fillText('Illustration · Test store',240,442)
+        return c.toDataURL().split(',')[1]
+      })
+      await page.locator('[name=image]').setInputFiles({name:'illustration.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')})
+      const variant=revision.report.result.snapshot.variants[0]
+      for(const [key,value] of Object.entries({sku:'TEST-'+variant.vid,label:variant.name,price:'29.95',stock:'2'}))
+        await page.locator('[name='+key+']').fill(value)
+      const saved=page.waitForResponse(api+'/'+revision.id+'/draft')
+      await click('创建待审草稿')
+      const draft=await (await saved).json()
+      assert.ok(draft.id)
+      await page.getByRole('button',{name:'审核通过'}).waitFor()
+      assert.equal((await page.request.get(base+'/api/store/products/'+draft.id)).status(),404)
+      console.log('draft PASS',draft.id)
+    }
     await page.getByRole('button',{name:'退出登录'}).click()
   } finally {await browser.close()}
 })().catch(e=>{console.error(e.message);process.exitCode=1})

@@ -7,7 +7,8 @@ from contextlib import nullcontext
 from cj_cache import Cache
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.error import HTTPError
+from http.client import HTTPException, IncompleteRead
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
@@ -53,8 +54,14 @@ def call(url, headers, body=None, *, proxy=False, timeout=12):
         raise ExternalError(f"HTTP_{error.code}") from None
     except TimeoutError:
         raise ExternalError("TIMEOUT") from None
-    except (OSError, ValueError):
-        raise ExternalError("TRANSPORT_OR_FORMAT") from None
+    except URLError as error:
+        raise ExternalError("TIMEOUT" if isinstance(error.reason, TimeoutError) else "CONNECT_ERROR") from None
+    except IncompleteRead:
+        raise ExternalError("TRUNCATED_RESPONSE") from None
+    except (OSError, HTTPException):
+        raise ExternalError("CONNECTION_LOST") from None
+    except ValueError:
+        raise ExternalError("INVALID_RESPONSE") from None
 
 
 class Supplier:

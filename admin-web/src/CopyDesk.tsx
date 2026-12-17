@@ -5,6 +5,12 @@ type Job = {baseVersion:number,id:string,pid:string,parent?:string,state:string,
   report?:{error?:string,durationMs:number,result?:{mode:string,tokens:number,content:Copy}}}
 type Candidate = {id:string,name:string,usd:string,warehouse:number,matches:string[]}
 const errors:Record<string,string> = {
+  TRANSPORT_OR_FORMAT:'连接或响应格式异常，调用结果未知。请先核对用量。',
+  TIMEOUT:'请求超时，请先核对用量。',
+  CONNECT_ERROR:'无法连接服务，请检查网络与代理。',
+  CONNECTION_LOST:'连接中断，请先核对用量。',
+  TRUNCATED_RESPONSE:'响应不完整，请先核对用量。',
+  INVALID_RESPONSE:'响应格式异常，请先核对用量。',
   REFINE_QUERY:'请改用英文商品词，或输入如“白色台灯，预算 20 美元”。',
   CJ_1600014:'CJ 账号暂停了 API 访问，请在 My CJ 重新启用。',
   CJ_1600201:'CJ 点数不足，请核对账户额度。',
