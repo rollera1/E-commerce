@@ -30,7 +30,7 @@ class CopyJobs {
         this.catalog = catalog;
     }
 
-    record Start(UUID id, String pid, UUID parent, Boolean live) {}
+    record Start(UUID id, String pid, UUID parent, Boolean live, java.math.BigDecimal maxUsd) {}
     record Review(boolean approve, String reason) {}
     record Handoff(int baseVersion, byte[] image, List<Draft.Variant> variants) {}
     record Search(String keyword, int maxUsd) {}
@@ -112,6 +112,13 @@ class CopyJobs {
         task.put("pid",input.pid());
         task.put("live",input.live());
         String parent = input.parent()==null ? null : input.parent().toString();
+        if (parent==null && !"sample-lamp".equals(input.pid())) {
+            var limit = input.maxUsd();
+            if (limit==null || limit.signum()<=0 || limit.scale()>2 ||
+                    limit.compareTo(java.math.BigDecimal.valueOf(100000))>0)
+                throw new ResponseStatusException(BAD_REQUEST);
+            task.put("maxUsd",limit.toPlainString());
+        }
         if (parent!=null) {
             var prior = read(input.parent());
             if (!input.pid().equals(prior.get("pid")) || !"REJECTED".equals(prior.get("state")))

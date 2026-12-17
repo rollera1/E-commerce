@@ -3,7 +3,15 @@ import {useEffect,useState} from 'react'
 type Copy = {title:string,description:string,bulletPoints:string[],seoTitle:string,metaDescription:string,tags:string[]}
 type Job = {baseVersion:number,id:string,pid:string,parent?:string,state:string,live:boolean,reason?:string,
   report?:{error?:string,durationMs:number,result?:{mode:string,tokens:number,content:Copy}}}
-type Candidate = {id:string,name:string,usd:string,warehouse:number}
+type Candidate = {id:string,name:string,usd:string,warehouse:number,matches:string[]}
+const errors:Record<string,string> = {
+  REFINE_QUERY:'请改用英文商品词，或输入如“白色台灯，预算 20 美元”。',
+  CJ_1600014:'CJ 账号暂停了 API 访问，请在 My CJ 重新启用。',
+  CJ_1600201:'CJ 点数不足，请核对账户额度。',
+  CJ_COOLDOWN:'CJ 请求暂停，请稍后重试。',
+  OVER_BUDGET:'复核时所有现货规格均已超过预算，未调用模型。',
+  NO_VERIFIED_STOCK:'没有可核验的美国仓现货规格。'
+}
 type Props = {expired:()=>void,created:(id:number)=>void}
 const states:Record<string,string> = {PENDING:'待审核',REJECTED:'已退回',APPROVED:'已通过',FAILED:'失败',RUNNING:'生成中'}
 
@@ -11,6 +19,8 @@ export default function CopyDesk({expired,created}:Props) {
   const [jobs,list]=useState<Job[]>([])
   const [job,select]=useState<Job>()
   const [items,results]=useState<Candidate[]>([])
+  const [chosen,choose]=useState<Candidate>()
+  const [budget,setBudget]=useState<string>()
   const [busy,pending]=useState(false)
   const [message,notify]=useState('')
   const data=job?.report?.result
@@ -22,7 +32,7 @@ export default function CopyDesk({expired,created}:Props) {
     if(res.status===401) expired()
     if(!res.ok) throw Error(res.status===409?'状态已变更，请刷新核对版本。':'操作未完成，请检查输入和服务配置。')
     const response=await res.json()
-    if(response.error) throw Error(response.error==='CJ_1600014'?'CJ 账号暂停了 API 访问，请在 My CJ 重新启用。':response.error)
+    if(response.error) throw Error(errors[response.error]||response.error)
     return response
   }
   async function run(task:()=>Promise<void>) {
@@ -39,9 +49,9 @@ export default function CopyDesk({expired,created}:Props) {
     if(key) select(await api('/'+key))
   }
   useEffect(()=>{void run(()=>refresh())},[])
-  function start(pid:string,live:boolean,parent?:string) {
+  function start(pid:string,live:boolean,parent?:string,maxUsd?:string) {
     void run(async()=>{
-      const result=await api('',{id:crypto.randomUUID(),pid,live,parent})
+      const result=await api('',{id:crypto.randomUUID(),pid,live,parent,maxUsd})
       await refresh(result.id)
     })
   }
@@ -57,25 +67,32 @@ export default function CopyDesk({expired,created}:Props) {
         e.preventDefault()
         const form=new FormData(e.currentTarget)
         results([])
+        choose(undefined)
         void run(async()=>{
           const response=await api('/search',{keyword:form.get('keyword'),maxUsd:Number(form.get('maxUsd'))})
           results(response.result.items)
-          notify('已过滤 '+response.result.rejected.length+' 项，可选 '+response.result.items.length+' 项。')
+          const {keywords,maxUsd,rejected,items}=response.result
+          setBudget(maxUsd)
+          notify(`检索 ${keywords.join(' → ')}，上限 $${maxUsd}。已过滤 ${rejected.length} 项，可选 ${items.length} 项。`)
         })
       }}>
-        <label>英文关键词<input name="keyword" required maxLength={80}/></label>
+        <label>选品需求<input name="keyword" placeholder="白色台灯，预算 20 美元或英文商品词" required maxLength={80}/></label>
         <label>最高货源价（美元）<input name="maxUsd" required type="number" min="1" max="100000" defaultValue={25}/></label>
-        <button>查询 CJ（消耗点数）</button>
+        <button>查询 CJ（消耗点数，最多两次）</button>
       </form>
-      {items.map(item=><button className="row" key={item.id} onClick={()=>start(item.id,true)}>
-        {item.name} · USD {item.usd} · 仓库 {item.warehouse}<small>确认选品并调用模型</small></button>)}
+      {items.length>0&&<p>优先匹配原词，再按低价、库存排序。确认后复核美国仓规格。</p>}
+      {items.map(item=><button className="row" key={item.id} aria-pressed={chosen?.id===item.id} onClick={()=>choose(item)}>
+        {item.name} · USD {item.usd} · 列表库存 {item.warehouse}<small>匹配 {item.matches.join(' · ')}</small></button>)}
+      {chosen&&<div><p>已选 {chosen.name}</p>
+        <button onClick={()=>{start(chosen.id,true,undefined,budget);choose(undefined)}}>确认选品并调用模型</button>
+        <button className="plain" onClick={()=>choose(undefined)}>取消选品</button></div>}
       <button className="plain" onClick={()=>start('sample-lamp',false)}>离线台灯样例</button>
       <button className="plain" onClick={()=>start('sample-lamp',true)}>用真实模型生成台灯文案</button>
       <p role="status">{busy?'正在处理…':message}</p>
       {job&&<div key={job.id}><h3>{states[job.state]} · {job.pid}</h3>
         <small>{job.id}　{job.live?'真实模型':'离线样例'}　{data?.tokens??'—'} tokens</small>
         {job.parent&&<button className="plain" onClick={()=>run(()=>refresh(job.parent))}>查看父版本</button>}
-        {job.report?.error&&<p>{job.report.error}</p>}
+        {job.report?.error&&<p>{errors[job.report.error]||job.report.error}</p>}
         {copy&&<><h3>{copy.title}</h3><ul>{copy.bulletPoints.map((v,i)=><li key={i}>{v}</li>)}</ul>
           <p>{copy.description}</p><b>{copy.seoTitle}</b><p>{copy.metaDescription}</p><small>{copy.tags.join(' · ')}</small></>}
         {job.state==='PENDING'&&<form onSubmit={e=>{

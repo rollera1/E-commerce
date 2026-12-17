@@ -6,6 +6,7 @@ import sys
 import time
 from decimal import Decimal
 from providers import ExternalError, Supplier, config, generate
+from selection import select
 
 FIELDS = {"title": 120, "description": 5000, "seoTitle": 70, "metaDescription": 160}
 SAMPLE = {"id": "sample-lamp", "name": "Adjustable LED Desk Lamp",
@@ -96,13 +97,22 @@ def execute(job, settings):
         limit = job["maxUsd"]
         if type(limit) is not int or not 1 <= limit <= 100000:
             raise ValueError()
-        return candidates(Supplier(settings).search(text(job["keyword"], 80)), limit)
+        return select(Supplier(settings), text(job["keyword"], 80), limit, candidates)
     if action != "copy":
         raise ValueError()
     pid = text(job["pid"], 64)
     facts = job.get("snapshot")
     if facts is None:
-        facts = SAMPLE if pid == SAMPLE["id"] else verified(Supplier(settings).snapshot(pid))
+        if pid == SAMPLE["id"]:
+            facts = SAMPLE
+        else:
+            ceiling = Decimal(job["maxUsd"])
+            if not 0 < ceiling <= 100000:
+                raise ValueError()
+            facts = verified(Supplier(settings).snapshot(pid))
+            facts["variants"] = [v for v in facts["variants"] if Decimal(v["usd"]) <= ceiling]
+            if not facts["variants"]:
+                raise ExternalError("OVER_BUDGET")
     if facts["id"] != pid or facts["currency"] != "USD":
         raise ValueError()
     feedback = job.get("feedback") or ""
