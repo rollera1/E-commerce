@@ -21,7 +21,8 @@ h1 {font:500 clamp(2.1rem,5vw,4.4rem)/1.08 Georgia,serif;letter-spacing:-.05em;m
 input {border:1px solid #98b2a9;background:white;min-width:0;width:100%}
 .search {flex-wrap:nowrap;gap:.5rem}
 .grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(245px,100%),1fr));gap:2rem 1rem}
-.tile {text-align:left;display:grid;gap:.4rem;font-weight:400;padding:.4rem}
+.tile {text-align:left;display:grid;gap:.4rem;font-weight:400;padding:.4rem;color:inherit;text-decoration:none}
+.tile:hover b,.tile:focus-visible b {text-decoration:underline}
 img {width:100%;aspect-ratio:1;object-fit:contain;background:#edf2ed;border-radius:.55rem}
 .empty {text-align:center;padding:6rem 1rem;background:#ebf1ea;border-radius:1rem}
 article {display:grid;grid-template-columns:1fr 1fr;gap:5vw}

@@ -63,6 +63,10 @@ function Store() {
   }
 
   async function browse(term='',index=0) {
+    if(location.pathname.startsWith('/shop/products/')) {
+      location.assign('/shop/index.html')
+      return
+    }
     setItems(await api(products+'?q='+encodeURIComponent(term)+'&page='+index))
     setQuery(term)
     setPage(index)
@@ -76,7 +80,11 @@ function Store() {
   }
 
   useEffect(()=>{void run(async()=>{
-    await browse()
+    const match=location.pathname.match(/^\/shop\/products\/([1-9]\d*)$/)
+    if(match) {
+      setDetail(await api(products+'/'+match[1]))
+      setPanel('detail')
+    } else await browse()
     const status = await fetch(session+'/current',{cache:'no-store'})
     if (status.ok) await restore()
   })},[])
@@ -142,9 +150,8 @@ function Store() {
             <input name="q" aria-label="Search products" placeholder="Search products" maxLength={100} defaultValue={query}/>
             <button>Search</button>
           </form></div>
-        <div className="grid">{items.map(p=><button className="tile" key={p.id} onClick={()=>run(async()=>{
-          setDetail(await api(products+'/'+p.id));setPanel('detail')
-        })}><img loading="lazy" src={products+'/'+p.id+'/image'} alt=""/><b>{p.title}</b><span>From {usd(p.priceMinor)}</span></button>)}</div>
+        <div className="grid">{items.map(p=><a className="tile" key={p.id} href={'/shop/products/'+p.id}>
+          <img loading="lazy" src={products+'/'+p.id+'/image'} alt=""/><b>{p.title}</b><span>From {usd(p.priceMinor)}</span></a>)}</div>
         {!busy&&!items.length&&<p className="empty">{query?'No matches. Try another search.':'No products available right now.'}</p>}
         <nav>{page>0&&<button onClick={()=>run(()=>browse(query,page-1))}>Previous</button>}
           {items.length===20&&<button onClick={()=>run(()=>browse(query,page+1))}>Next</button>}</nav>

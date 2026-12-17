@@ -19,7 +19,9 @@ final class AdminBoundary extends OncePerRequestFilter {
             throws ServletException, IOException {
         String path = request.getRequestURI();
         boolean read = request.getMethod().equals("GET");
-        if (read && path.matches("/api/store/products(/[0-9]+(/image)?)?")) {
+        if (read && (path.matches("/api/store/products(/[0-9]+(/image)?)?") ||
+                path.matches("/shop/products/[1-9][0-9]*"))) {
+            response.setHeader("Cache-Control", "no-store");
             chain.doFilter(request, response);
             return;
         }

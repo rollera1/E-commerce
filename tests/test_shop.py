@@ -181,6 +181,8 @@ class ShopTests(unittest.TestCase):
         self.assertEqual(post(dict(draft, sourceKey=key+"X"))[0], 409)
         pid = str(json.loads(result[2])["id"])
         public = "/api/store/products/" + pid
+        page = "/shop/products/" + pid
+        self.assertEqual(self.call("GET", page)[0], 404)
 
         def action(name, version=1):
             return post({"version": version}, "/" + pid + "/" + name)[0]
@@ -204,13 +206,19 @@ class ShopTests(unittest.TestCase):
         self.assertEqual(self.call("GET", public + "/image")[2], base64.b64decode(png))
         search = "/api/store/products?q=" + key
         self.assertEqual(len(json.loads(self.call("GET", search)[2])), 1)
-        revision = dict(draft, generationKey="second", baseVersion=1, title="Second")
+        revision = dict(draft, generationKey="second", baseVersion=1, title="Second & <test>",
+                        description='Sample "quoted" & <demo>')
         self.assertEqual(post(revision)[0], 200)
+        self.assertIn(f"<title>{key}</title>".encode(), self.call("GET", page)[2])
         self.assertEqual(json.loads(self.call("GET", public)[2])["title"], key)
         self.assertEqual(action("approve", 2), 200)
         self.assertEqual(action("publish", 2), 200)
+        html = self.call("GET", page)[2]
+        self.assertIn(b"<title>Second &amp; &lt;test&gt;</title>", html)
+        self.assertIn(b'content="Sample &quot;quoted&quot; &amp; &lt;demo&gt;"', html)
         self.assertEqual(action("withdraw"), 409)
         self.assertEqual(action("withdraw", 2), 200)
+        self.assertEqual(self.call("GET", page)[0], 404)
         self.assertEqual(action("publish", 2), 409)
         self.assertEqual(self.call("GET", public)[0], 404)
         self.assertEqual(self.call("GET", public + "/image")[0], 404)

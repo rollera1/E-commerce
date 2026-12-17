@@ -19,6 +19,52 @@ const base = 'http://127.0.0.1:18120'
     await page.getByRole('button',{name:'登录'}).click()
     await page.getByRole('button',{name:'选品与文案'}).click()
     const api=base+'/api/admin/copy'
+    if(['--publish','--withdraw','--inspect'].includes(process.argv[3])) {
+      const id=Number(process.argv[4])
+      assert.ok(Number.isSafeInteger(id)&&id>0)
+      const product=await (await page.request.get(base+'/api/admin/products/'+id)).json()
+      const jobs=await (await page.request.get(api)).json()
+      const job=jobs.find(j=>j.state==='APPROVED'&&j.live&&j.parent)
+      const copy=(await (await page.request.get(api+'/'+job.id)).json()).report.result.content
+      assert.equal(product.title,copy.title)
+      const link=base+'/shop/products/'+id
+      const image=base+'/api/store/products/'+id+'/image'
+      const hidden=async()=>{
+        for(const url of [link,image]) assert.equal((await page.request.get(url)).status(),404)
+      }
+      const click=name=>page.getByRole('button',{name,exact:true}).click()
+      await click('返回商品')
+      await page.locator('aside button').filter({hasText:product.title}).click()
+      if(process.argv[3]==='--publish') {
+        assert.equal(product.state,'DRAFT')
+        await hidden()
+        await click('审核通过')
+        await click('确认发布')
+      }
+      const withdraw='下架在售版本 '+product.version
+      await page.getByText(withdraw,{exact:true}).waitFor()
+      const buyer=await browser.newPage({viewport:{width:390,height:850}})
+      await buyer.goto(base+'/shop/index.html')
+      await buyer.locator('a.tile[href="/shop/products/'+id+'"]').click()
+      await buyer.waitForURL(link)
+      const response=await buyer.reload()
+      assert.equal(response.status(),200)
+      assert.equal(await buyer.title(),copy.seoTitle)
+      assert.equal(await buyer.locator('meta[name=description]').getAttribute('content'),copy.metaDescription)
+      assert.equal(await buyer.locator('link[rel=canonical]').getAttribute('href'),'/shop/products/'+id)
+      await buyer.getByRole('heading',{name:product.title}).waitFor()
+      assert.ok(await buyer.locator('article img').evaluate(async i=>{await i.decode();return i.naturalWidth>0}))
+      assert.equal((await (await buyer.request.get(image)).body()).toString('base64'),product.image)
+      if(process.argv[3]==='--withdraw') {
+        await click(withdraw)
+        await page.locator('strong').filter({hasText:'已下架'}).waitFor()
+        await hidden()
+        assert.equal((await buyer.reload()).status(),404)
+      }
+      await click('退出登录')
+      console.log(process.argv[3],'SEO and image PASS')
+      return
+    }
     if(process.argv[3]==='--history') {
       const rows=await (await page.request.get(api)).json()
       const failed=rows.find(row=>row.state==='FAILED'&&row.parent&&row.live)
