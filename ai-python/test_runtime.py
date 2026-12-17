@@ -1,0 +1,77 @@
+"""仅在显式指定测试环境时使用真实 PostgreSQL，外呼全部用本地函数替代。"""
+import os
+import subprocess
+import sys
+import unittest
+import uuid
+from unittest.mock import Mock
+from runtime import Run, connect
+from providers import ExternalError
+
+
+@unittest.skipUnless(os.getenv("EC2_MODE")=="test" and os.getenv("EC2_WORKER_PASSWORD"), "需要任务测试库")
+class RecoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.db = connect()
+        self.addCleanup(self.db.close)
+        self.key = str(uuid.uuid4())
+        self.job = dict(action="copy",runId=self.key,pid="synthetic")
+        self.first = Run(self.db,self.key)
+        self.assertIsNone(self.first.claim(self.job))
+
+    def expire(self):
+        self.db.execute("UPDATE agent.run SET lease_until=now()-interval '1 second' WHERE id=%s",(self.key,))
+
+    def test_restart(self):
+        tool = Mock(return_value={"tokens":12})
+        self.first.invoke("generate",tool)
+        with connect() as other:
+            second = Run(other,self.key)
+            self.assertEqual(second.claim(self.job),{"error":"IN_PROGRESS"})
+            self.expire()
+            self.assertIsNone(second.claim(self.job))
+            with self.assertRaisesRegex(ExternalError,"LEASE_LOST"):
+                self.first.finish({"result":{}})
+            value = second.invoke("generate",tool)
+            result = second.finish({"result":value})
+        self.assertEqual(Run(self.db,self.key).claim(self.job),result)
+        self.assertEqual(Run(self.db,self.key).claim(dict(self.job,pid="other")),{"error":"REQUEST_CONFLICT"})
+        tool.assert_called_once()
+
+    def test_unknown_charge(self):
+        with self.assertRaises(InterruptedError):
+            self.first.invoke("generate",Mock(side_effect=InterruptedError()))
+        self.expire()
+        self.assertEqual(Run(self.db,self.key).claim(self.job),{"error":"CHECK_EXTERNAL"})
+
+    def test_process_crash(self):
+        self.expire()
+        program = """
+import os,sys
+from runtime import Run,connect
+key=sys.argv[1]
+run=Run(connect(),key)
+assert run.claim(dict(action="copy",runId=key,pid="synthetic")) is None
+run.invoke("generate",lambda: {"tokens":9})
+os._exit(23)
+"""
+        result = subprocess.run([sys.executable,"-c",program,self.key],timeout=40)
+        self.assertEqual(result.returncode,23)
+        self.expire()
+        resumed = Run(self.db,self.key)
+        self.assertIsNone(resumed.claim(self.job))
+        value = resumed.invoke("generate",lambda: self.fail("不应再次调用"))
+        self.assertEqual(value,{"tokens":9})
+        resumed.finish({"result":value})
+        count = self.db.execute("""SELECT COUNT(*) AS n FROM agent.step
+            WHERE run_id=%s AND tool_name='generate' AND outcome='saved'""",(self.key,)).fetchone()
+        self.assertEqual(count["n"],1)
+
+    def test_cancel(self):
+        with connect() as other:
+            self.assertEqual(Run(other,self.key).cancel(),{"error":"CANCELLED"})
+        tool = Mock()
+        with self.assertRaisesRegex(ExternalError,"LEASE_LOST"):
+            self.first.invoke("generate",tool)
+        tool.assert_not_called()
+        self.assertEqual(self.first.read()["state"],"cancelled")

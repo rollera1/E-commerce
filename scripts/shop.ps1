@@ -55,7 +55,10 @@ if (!$JavaHome -or !(Test-Path "$JavaHome/bin/java.exe") -or
 if ($SshHost -notmatch '^[A-Za-z0-9][A-Za-z0-9.-]*$') {throw '请通过 -SshHost 设置远端 SSH 别名'}
 $jar=Join-Path $root 'backend-java/target/shop-backend-0.1.0.jar'
 if (!(Test-Path $jar)) {throw '缺少应用包，请先构建两个前端并执行 Maven package'}
-$python=(Get-Command python.exe).Source
+$python=Join-Path $root '.venv/Scripts/python.exe'
+if (!(Test-Path $python)) {throw '请先安装 ai-python/requirements.txt 到 .venv'}
+& $python -E -s -c "import psycopg"
+if ($LASTEXITCODE) {throw '任务驱动不可用'}
 [void][IO.Directory]::CreateDirectory($runtime)
 if (Test-ShopLocked) {throw '已有托管实例，切换环境前请先停止'}
 $lease=[IO.File]::Open($lock,'OpenOrCreate','ReadWrite','None')
@@ -63,7 +66,7 @@ $ssh=$null
 $app=$null
 try {
     if (Test-Path $stop) {Remove-Item -LiteralPath $stop}
-    foreach ($port in 18120,13307) {
+    foreach ($port in 18120,13307,15433) {
         $probe=[Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback,$port)
         $probe.ExclusiveAddressUse=$true
         try {$probe.Start()} catch {throw "端口 $port 已被占用，未停止其他程序"} finally {$probe.Stop()}
@@ -74,10 +77,14 @@ try {
     if ($LASTEXITCODE -or $password -isnot [string] -or $password -notmatch '^[0-9a-f]{64}$') {
         throw '无法加载对应环境的数据库凭据，请检查 SSH 和远端配置'
     }
+    $workerPassword=& ssh.exe @options $SshHost "cat ~/ec2-lab/pg-$Mode-worker"
+    if ($LASTEXITCODE -or $workerPassword -isnot [string] -or $workerPassword -notmatch '^[0-9a-f]{64}$') {
+        throw '无法加载任务库凭据'
+    }
     function Start-ShopTunnel {
         Start-Process ssh.exe -WindowStyle Hidden -PassThru -ArgumentList ($options+@(
         '-o','ExitOnForwardFailure=yes','-o','ServerAliveInterval=15','-o','ServerAliveCountMax=3',
-        '-N','-L','127.0.0.1:13307:127.0.0.1:13308',$SshHost))
+        '-N','-L','127.0.0.1:13307:127.0.0.1:13308','-L','127.0.0.1:15433:127.0.0.1:15434',$SshHost))
     }
     $ssh=Start-ShopTunnel
     if ($ssh.WaitForExit(1500)) {throw 'SSH 隧道启动失败'}
@@ -100,6 +107,7 @@ try {
         if ($value) {$info.Environment[$key]=$value}
     }
     $info.Environment['EC2_MODE']=$Mode
+    $info.Environment['EC2_WORKER_PASSWORD']=$workerPassword
     $info.Environment['EC2_AGENT_SCRIPT']=Join-Path $root 'ai-python/agent.py'
     $info.Environment['EC2_PYTHON']=$python
     $info.Environment['EC2_ADMIN_HASH']=([Convert]::ToHexString($salt)+':'+[Convert]::ToHexString($hash)).ToLowerInvariant()

@@ -10,6 +10,8 @@ const errors:Record<string,string> = {
   CJ_1600201:'CJ 点数不足，请核对账户额度。',
   CJ_COOLDOWN:'CJ 请求暂停，请稍后重试。',
   OVER_BUDGET:'复核时所有现货规格均已超过预算，未调用模型。',
+  CHECK_EXTERNAL:'外部请求结果未知，请核对用量，系统不会自动重复调用。',
+  CANCELLED:'已取消，已发出的调用仍可能计费。',
   NO_VERIFIED_STOCK:'没有可核验的美国仓现货规格。'
 }
 type Props = {expired:()=>void,created:(id:number)=>void}
@@ -49,6 +51,20 @@ export default function CopyDesk({expired,created}:Props) {
     if(key) select(await api('/'+key))
   }
   useEffect(()=>{void run(()=>refresh())},[])
+  useEffect(()=>{
+    if(job?.state!=='RUNNING'||busy) return
+    let active=true
+    const timer=setTimeout(async()=>{
+      try {
+        const latest=await api('/'+job.id)
+        if(active) {
+          select(latest)
+          list(rows=>rows.map(row=>row.id===latest.id?latest:row))
+        }
+      } catch {if(active) notify('任务状态读取失败，请刷新任务。')}
+    },2500)
+    return ()=>{active=false;clearTimeout(timer)}
+  },[job,busy])
   function start(pid:string,live:boolean,parent?:string,maxUsd?:string) {
     void run(async()=>{
       const result=await api('',{id:crypto.randomUUID(),pid,live,parent,maxUsd})
@@ -69,7 +85,7 @@ export default function CopyDesk({expired,created}:Props) {
         results([])
         choose(undefined)
         void run(async()=>{
-          const response=await api('/search',{keyword:form.get('keyword'),maxUsd:Number(form.get('maxUsd'))})
+          const response=await api('/search',{id:crypto.randomUUID(),keyword:form.get('keyword'),maxUsd:Number(form.get('maxUsd'))})
           results(response.result.items)
           const {keywords,maxUsd,rejected,items}=response.result
           setBudget(maxUsd)
@@ -93,6 +109,10 @@ export default function CopyDesk({expired,created}:Props) {
         <small>{job.id}　{job.live?'真实模型':'离线样例'}　{data?.tokens??'—'} tokens</small>
         {job.parent&&<button className="plain" onClick={()=>run(()=>refresh(job.parent))}>查看父版本</button>}
         {job.report?.error&&<p>{errors[job.report.error]||job.report.error}</p>}
+        {job.state==='RUNNING'&&<button onClick={()=>run(async()=>{
+          await api('/'+job.id+'/cancel',{})
+          await refresh(job.id)
+        })}>取消任务</button>}
         {copy&&<><h3>{copy.title}</h3><ul>{copy.bulletPoints.map((v,i)=><li key={i}>{v}</li>)}</ul>
           <p>{copy.description}</p><b>{copy.seoTitle}</b><p>{copy.metaDescription}</p><small>{copy.tags.join(' · ')}</small></>}
         {job.state==='PENDING'&&<form onSubmit={e=>{

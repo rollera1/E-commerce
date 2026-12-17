@@ -1,6 +1,7 @@
 """从标准输入读取受限任务，标准输出只返回脱敏的结构化结果。"""
 import hashlib
 import json
+import os
 import re
 import sys
 import time
@@ -91,13 +92,16 @@ def verified(snapshot):
             "name": text(product.get("productNameEn"), 240), "variants": variants[:50]}
 
 
-def execute(job, settings):
+def execute(job, settings, run=None):
+    def invoke(name, operation):
+        return run.invoke(name, operation) if run else operation()
+
     action = job["action"]
     if action == "search":
         limit = job["maxUsd"]
         if type(limit) is not int or not 1 <= limit <= 100000:
             raise ValueError()
-        return select(Supplier(settings), text(job["keyword"], 80), limit, candidates)
+        return invoke("selection", lambda: select(Supplier(settings), text(job["keyword"], 80), limit, candidates))
     if action != "copy":
         raise ValueError()
     pid = text(job["pid"], 64)
@@ -109,7 +113,7 @@ def execute(job, settings):
             ceiling = Decimal(job["maxUsd"])
             if not 0 < ceiling <= 100000:
                 raise ValueError()
-            facts = verified(Supplier(settings).snapshot(pid))
+            facts = invoke("verify", lambda: verified(Supplier(settings).snapshot(pid)))
             facts["variants"] = [v for v in facts["variants"] if Decimal(v["usd"]) <= ceiling]
             if not facts["variants"]:
                 raise ExternalError("OVER_BUDGET")
@@ -120,7 +124,7 @@ def execute(job, settings):
         feedback = text(feedback, 500)
     if job["live"] is True:
         revision = {"reason": feedback, "previous": validate(job["previous"])} if feedback else ""
-        content, tokens = generate(settings, facts, revision)
+        content, tokens = invoke("generate", lambda: generate(settings, facts, revision))
         mode = "MODEL"
     elif job["live"] is False and facts == SAMPLE:
         title = facts["name"]
@@ -142,7 +146,11 @@ def main():
     started = time.monotonic()
     try:
         job = json.loads(sys.stdin.buffer.read(65536))
-        result = {"result": execute(job, config())}
+        if os.getenv("EC2_WORKER_PASSWORD"):
+            from runtime import dispatch
+            result = dispatch(job, config(), execute)
+        else:
+            result = {"result": execute(job, config())}
     except ExternalError as error:
         result = {"error": str(error)}
     except (KeyError, ValueError, TypeError, AttributeError):

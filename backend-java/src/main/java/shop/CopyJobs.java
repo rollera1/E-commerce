@@ -33,14 +33,14 @@ class CopyJobs {
     record Start(UUID id, String pid, UUID parent, Boolean live, java.math.BigDecimal maxUsd) {}
     record Review(boolean approve, String reason) {}
     record Handoff(int baseVersion, byte[] image, List<Draft.Variant> variants) {}
-    record Search(String keyword, int maxUsd) {}
+    record Search(String keyword, int maxUsd, UUID id) {}
 
     private JsonNode execute(Map<String,Object> input) {
         String script = System.getenv("EC2_AGENT_SCRIPT");
         if (script == null || !Path.of(script).isAbsolute()) return error("AGENT_DISABLED");
         var builder = new ProcessBuilder(System.getenv().getOrDefault("EC2_PYTHON","python"), "-E", "-s", script);
         builder.environment().keySet().removeIf(key -> !List.of("PATH","SYSTEMROOT","TEMP","TMP","USERPROFILE",
-                "SHOP_PROVIDER_FILE").contains(key.toUpperCase(java.util.Locale.ROOT)));
+                "SHOP_PROVIDER_FILE","EC2_MODE","EC2_WORKER_PASSWORD").contains(key.toUpperCase(java.util.Locale.ROOT)));
         builder.redirectError(ProcessBuilder.Redirect.DISCARD);
         Process worker = null;
         try {
@@ -78,7 +78,8 @@ class CopyJobs {
     JsonNode search(@RequestBody Search input) {
         if (input.keyword()==null || input.keyword().isBlank() || input.keyword().length()>80)
             throw new ResponseStatusException(BAD_REQUEST);
-        return execute(Map.of("action","search","keyword",input.keyword(),"maxUsd",input.maxUsd()));
+        return execute(Map.of("action","search","keyword",input.keyword(),"maxUsd",input.maxUsd(),
+                "runId",(input.id()==null ? UUID.randomUUID() : input.id()).toString()));
     }
 
     @GetMapping
@@ -109,6 +110,7 @@ class CopyJobs {
             throw new ResponseStatusException(BAD_REQUEST);
         var task = new HashMap<String,Object>();
         task.put("action","copy");
+        task.put("runId",input.id().toString());
         task.put("pid",input.pid());
         task.put("live",input.live());
         String parent = input.parent()==null ? null : input.parent().toString();
@@ -129,19 +131,46 @@ class CopyJobs {
             task.put("previous",result.path("content"));
         }
         try {
-            db.update("INSERT INTO copy_job(id,source_id,parent_id,live,state) VALUES(?,?,?,?,'RUNNING')",
-                    input.id().toString(),input.pid(),parent,input.live());
+            db.update("INSERT INTO copy_job(id,source_id,parent_id,live,state,execution_request) VALUES(?,?,?,?,'RUNNING',?)",
+                    input.id().toString(),input.pid(),parent,input.live(),json.writeValueAsString(task));
         } catch (DuplicateKeyException repeated) {
             var job = read(input.id());
             if (!input.pid().equals(job.get("pid")) || !input.live().equals(job.get("live"))
                     || !java.util.Objects.equals(parent,job.get("parent"))) throw new ResponseStatusException(CONFLICT);
+            if (!json.valueToTree(task).equals(request(input.id()))) throw new ResponseStatusException(CONFLICT);
             return job;
         }
-        var report = execute(task);
+        if (input.live() && System.getenv("EC2_WORKER_PASSWORD")!=null) {
+            Thread.startVirtualThread(()->store(input.id(),execute(task)));
+            return read(input.id());
+        }
+        return store(input.id(),execute(task));
+    }
+
+    private JsonNode request(UUID id) {
+        String saved=db.queryForObject("SELECT CAST(execution_request AS CHAR) FROM copy_job WHERE id=?",
+                String.class,id.toString());
+        return saved==null ? null : json.readTree(saved);
+    }
+
+    private Map<String,Object> store(UUID id, JsonNode report) {
+        String error=report.path("error").asString("");
+        if (System.getenv("EC2_WORKER_PASSWORD")!=null &&
+                List.of("IN_PROGRESS","UNAVAILABLE","INTERRUPTED","WORKER_FAILED","TIMEOUT").contains(error))
+            return read(id);
         String state = report.path("result").path("content").isObject() ? "PENDING" : "FAILED";
         db.update("UPDATE copy_job SET state=?,report=? WHERE id=? AND state='RUNNING'",
-                state,json.writeValueAsString(report),input.id().toString());
-        return read(input.id());
+                state,json.writeValueAsString(report),id.toString());
+        return read(id);
+    }
+
+    @PostMapping("/{id}/cancel")
+    Map<String,Object> cancel(@PathVariable UUID id) {
+        if (!"RUNNING".equals(read(id).get("state"))) throw new ResponseStatusException(CONFLICT);
+        var report=execute(Map.of("action","cancel","runId",id.toString()));
+        if (!"CANCELLED".equals(report.path("error").asString("")))
+            throw new ResponseStatusException(CONFLICT);
+        return store(id,report);
     }
 
     @PostMapping("/{id}/review")
@@ -166,9 +195,20 @@ class CopyJobs {
 
     @org.springframework.scheduling.annotation.Scheduled(fixedDelay=60000,initialDelay=60000)
     public void recover() {
+        if (System.getenv("EC2_WORKER_PASSWORD")!=null) {
+            var ids=db.queryForList("""
+                    SELECT id FROM copy_job WHERE state='RUNNING' AND execution_request IS NOT NULL
+                    AND created_at<NOW()-INTERVAL 3 MINUTE ORDER BY updated_at LIMIT 5
+                    """,String.class);
+            for (var key:ids) {
+                var id=UUID.fromString(key);
+                var task=json.convertValue(request(id),new tools.jackson.core.type.TypeReference<Map<String,Object>>(){});
+                store(id,execute(task));
+            }
+        }
         db.update("""
                 UPDATE copy_job SET state='FAILED',report=JSON_OBJECT('error','INTERRUPTED')
-                WHERE state='RUNNING' AND created_at<NOW()-INTERVAL 5 MINUTE
+                WHERE state='RUNNING' AND execution_request IS NULL AND created_at<NOW()-INTERVAL 5 MINUTE
                 """);
     }
 }
