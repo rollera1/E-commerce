@@ -17,6 +17,7 @@ async function loginBuyer(page) {
   await page.getByRole('button',{name:'Account'}).waitFor()
 }
 
+const orderOwners=[]
 async function check(browser,width,password) {
   const viewport={width,height:850}
   const admin=await browser.newPage({viewport})
@@ -96,6 +97,7 @@ async function check(browser,width,password) {
     await button(other,'Orders')
     await other.getByText('No orders yet.').waitFor()
     assert.equal((await other.request.get(base+'/api/buyer/orders/'+id)).status(),404)
+    assert.equal((await other.request.get(base+'/api/buyer/support/orders/'+id)).status(),404)
     await button(other,'Account')
     await button(other,'Sign out')
     await other.close()
@@ -107,6 +109,18 @@ async function check(browser,width,password) {
     await buyer.reload()
     await button(buyer,'Orders')
     await buyer.getByText('Tracking DEMO-'+id,{exact:true}).waitFor()
+    await button(buyer,'Where is my order?')
+    await buyer.getByText('Order #'+id+' is shipped. Tracking number: DEMO-'+id+'.',{exact:true}).waitFor()
+    const summary=await (await buyer.request.get(base+'/api/buyer/support/orders/'+id)).json()
+    assert.deepEqual(Object.keys(summary).sort(),['id','status','tracking'])
+    const me=buyer.context()
+    const help=base+'/api/buyer/support/orders/'
+    for(const previous of orderOwners) {
+      assert.equal((await previous.context.request.get(help+previous.id)).status(),200)
+      assert.equal((await previous.context.request.get(help+id)).status(),404)
+      assert.equal((await me.request.get(help+previous.id)).status(),404)
+    }
+    orderOwners.push({context:me,id,buyer,errors})
     await button(buyer,'Confirm receipt')
     await buyer.getByText('COMPLETED',{exact:true}).waitFor()
     await fit(buyer)
@@ -121,14 +135,12 @@ async function check(browser,width,password) {
     await button(buyer,'Search')
     await buyer.getByText('No matches. Try another search.').waitFor()
     await button(buyer,'Account')
-    await button(buyer,'Sign out')
-    await buyer.getByRole('heading',{name:'Sign in'}).waitFor()
   }
   await button(admin,'退出登录')
   await admin.getByText('商家登录').waitFor()
   assert.equal((await admin.request.get(protectedUrl)).status(),401)
   assert.deepEqual(errors,[])
-  await buyer.close()
+  if(mode==='preview') await buyer.close()
   await admin.close()
   console.log(mode,width,'PASS')
 }
@@ -137,6 +149,14 @@ async function check(browser,width,password) {
   const password=require('node:fs').readFileSync(0,'utf8').trim()
   assert.ok(password)
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH})
-  try {for(const width of [1366,390]) await check(browser,width,password)}
+  try {
+    for(const width of [1366,390]) await check(browser,width,password)
+    for(const {buyer,errors} of orderOwners) {
+      await button(buyer,'Sign out')
+      await buyer.getByRole('heading',{name:'Sign in'}).waitFor()
+      assert.deepEqual(errors,[])
+      await buyer.close()
+    }
+  }
   finally {await browser.close()}
 })().catch(e=>{console.error(e.message);process.exitCode=1})

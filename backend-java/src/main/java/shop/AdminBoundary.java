@@ -40,7 +40,7 @@ final class AdminBoundary extends OncePerRequestFilter {
         boolean assets = read && (path.equals("/api/health") || path.equals("/") || path.equals("/index.html")
                 || path.equals("/shop/index.html") || path.matches("/(shop/)?assets/[a-zA-Z0-9_-]+[.](js|css)"));
         boolean buyer = path.matches("/api/buyer/(accounts|quote|orders(/[0-9]+(/(test-payment|cancel|complete))?)?|addresses(/[0-9a-f-]+)?|sessions(/current)?|cart(/items/[A-Z0-9_-]+)?)");
-        buyer = buyer || path.matches("/api/buyer/support/[1-9][0-9]*");
+        buyer = buyer || path.matches("/api/buyer/support/(orders/)?[1-9][0-9]*");
         if (!buyer && !assets && !path.equals(AdminSession.PATH) && !AdminSession.active(request)) {
             response.setStatus(401);
             return;

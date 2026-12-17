@@ -33,6 +33,17 @@ class Support {
         }
     }
 
+    @GetMapping("/api/buyer/support/orders/{id}")
+    Map<String,Object> order(@PathVariable long id,HttpServletRequest request) {
+        long buyer=buyers.require(request);
+        var rows=db.queryForList("""
+                SELECT o.id,o.status,s.tracking FROM shop_order o
+                LEFT JOIN shipment s ON s.order_id=o.id WHERE o.buyer_id=? AND o.id=?
+                """,buyer,id);
+        if (rows.isEmpty()) throw new ResponseStatusException(NOT_FOUND);
+        return rows.getFirst();
+    }
+
     @GetMapping("/api/buyer/support/{product}")
     Map<String,Object> get(@PathVariable long product,HttpServletRequest request) {
         return history(buyers.require(request),product);

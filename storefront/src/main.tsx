@@ -1,5 +1,5 @@
 import React, {useEffect, useState} from 'react'
-import Support from './Support'
+import Support, {OrderHelp} from './Support'
 import {createRoot} from 'react-dom/client'
 import Checkout, {type Order} from './Checkout'
 import './store.css'
@@ -199,6 +199,7 @@ function Store() {
         {orders.map(o=><div className="line" key={o.id}>
           <b>Order #{o.id}</b><span>{usd(o.totalMinor)}</span><span>{o.status}</span>
           {o.tracking && <span>Tracking {o.tracking}</span>}
+          <OrderHelp key={o.status} id={o.id} api={api}/>
           {o.status==='PENDING' && <>
             <button className="solid" onClick={()=>act(o.id,'test-payment')}>Simulate payment</button>
             <button onClick={()=>act(o.id,'cancel')}>Cancel order</button></>}

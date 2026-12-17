@@ -3,6 +3,21 @@ import {useState} from 'react'
 type Thread={state:string,messages:{id:number,sender:string,body:string,evidence?:string}[]}
 type Props={product:number,api:(path:string,method?:string,data?:unknown)=>Promise<Thread>}
 
+export function OrderHelp({id,api}:{id:number,api:(path:string)=>Promise<{status:string,tracking?:string}>}) {
+  const [message,show]=useState('')
+  const [busy,pending]=useState(false)
+  return <div><button disabled={busy} onClick={async()=>{
+    pending(true)
+    try {
+      const order=await api('/api/buyer/support/orders/'+id)
+      show('Order #'+id+' is '+order.status.toLowerCase()+'. '+
+        (order.tracking?'Tracking number: '+order.tracking+'.':'No tracking number is available yet.'))
+    } catch {show('Order information is unavailable.')}
+    finally {pending(false)}
+  }}>Where is my order?</button>
+    {message&&<p role="status">{message}</p>}</div>
+}
+
 export default function Support({product,api}:Props) {
   const [thread,setThread]=useState<Thread>()
   const [busy,setBusy]=useState(false)

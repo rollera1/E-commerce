@@ -322,6 +322,9 @@ class ShopTests(unittest.TestCase):
             self.assertEqual(self.call("POST", path+"/cancel", cookie=a)[0], 200)
         self.assertEqual(stock(), (1, 0))
         b, second = prepare()
+        help_path = base+"/support/orders/"
+        self.assertEqual(self.call("GET",help_path+str(order["id"]),cookie=b)[0],404)
+        self.assertEqual(self.call("GET",help_path+str(order["id"]))[0],401)
         item = base+"/cart/items/"+sku
         self.assertEqual(self.call("PUT", item, dict(version=2, quantity=1), a)[0], 200)
         first.update(version=3, requestKey=str(uuid.uuid4()))
@@ -332,6 +335,8 @@ class ShopTests(unittest.TestCase):
         winner = 0 if results[0][0]==200 else 1
         owner, other = (a,b) if winner==0 else (b,a)
         oid = json.loads(results[winner][2])["id"]
+        self.assertEqual(self.call("GET",help_path+str(oid),cookie=other)[0],404)
+        self.assertEqual(self.call("POST",help_path+str(oid),{"action":"refund"},owner)[0],405)
         path = f"{route}/{oid}"
         ship = f"/api/admin/orders/{oid}/shipments"
         self.assertEqual(self.call("GET", path, cookie=other)[0], 404)
