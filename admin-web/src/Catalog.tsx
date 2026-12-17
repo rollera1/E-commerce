@@ -1,4 +1,5 @@
 import CopyDesk from './CopyDesk'
+import Inbox from './Inbox'
 import Orders from './Orders'
 import {useEffect, useState} from 'react'
 
@@ -11,6 +12,7 @@ type Knowledge = {status:'OFFLINE'|'READY'|'PENDING',note:string,revision:number
 
 export default function Catalog({exit,expired,error}:Props) {
   const [copy,showCopy] = useState(false)
+  const [inbox,showInbox] = useState(false)
   const [orders,toggle] = useState(false)
   const [rows,setRows] = useState<Item[]>([])
   const [page,setPage] = useState(0)
@@ -81,8 +83,10 @@ export default function Catalog({exit,expired,error}:Props) {
   }
 
   const live = rows.find(r=>r.id===detail?.id)?.published
+  if(inbox) return <Inbox close={()=>showInbox(false)} expired={expired}/>
   return <main>
     <header><h1>{copy?'选品与文案':orders?'订单管理':'商品管理'}</h1><button className="plain" onClick={()=>{toggle(false);showCopy(!copy)}}>{copy?'返回商品':'选品与文案'}</button><button className="plain" onClick={()=>{showCopy(false);toggle(!orders)}}>{orders?'商品管理':'订单管理'}</button><button className="plain" onClick={exit}>退出登录</button></header>
+    <button className="plain" onClick={()=>showInbox(true)}>客服会话</button>
     <p role="status">{message || error || (busy?'正在同步…':'')}</p>
     {copy ? <CopyDesk expired={expired} created={id=>{showCopy(false);void run(()=>load(0,id))}}/> : orders ? <Orders expired={expired}/> : <fieldset disabled={busy} className="desk">
       <aside>

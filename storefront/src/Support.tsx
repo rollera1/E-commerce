@@ -1,4 +1,4 @@
-import {useState} from 'react'
+import {useEffect,useState} from 'react'
 
 type Thread={state:string,messages:{id:number,sender:string,body:string,evidence?:string}[]}
 type Props={product:number,api:(path:string,method?:string,data?:unknown)=>Promise<Thread>}
@@ -24,6 +24,18 @@ export default function Support({product,api}:Props) {
   const [error,setError]=useState('')
   const [text,setText]=useState('')
   const [id,newId]=useState(()=>crypto.randomUUID())
+  useEffect(()=>{
+    if(!thread||thread.state==='BOT'||busy) return
+    let active=true
+    const poll=async()=>{
+      try {
+        const latest=await api('/api/buyer/support/'+product)
+        if(active) {setThread(latest);setError('')}
+      } catch {if(active) {setError('Reconnecting…');timer=setTimeout(poll,5000)}}
+    }
+    let timer=setTimeout(poll,5000)
+    return ()=>{active=false;clearTimeout(timer)}
+  },[thread,busy,product])
   async function update(send=false) {
     setBusy(true)
     setError('')

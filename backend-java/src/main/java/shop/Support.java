@@ -76,6 +76,54 @@ class Support {
                 thread,id.toString(),sender,body,evidence);
     }
 
+    @GetMapping("/api/admin/support")
+    java.util.List<Map<String,Object>> inbox(@RequestParam(defaultValue="0") int page) {
+        if (page<0 || page>1000000) throw new ResponseStatusException(BAD_REQUEST);
+        return db.queryForList("""
+                SELECT t.id,t.state,t.product_id AS product,t.updated_at AS updatedAt,
+                (SELECT body FROM support_message m WHERE m.thread_id=t.id ORDER BY m.id DESC LIMIT 1) AS latest
+                FROM support_thread t ORDER BY t.state='WAITING' DESC,t.updated_at DESC,t.id LIMIT 25 OFFSET ?
+                """,page*25);
+    }
+
+    private Map<String,Object> thread(UUID id,boolean lock) {
+        var rows=db.queryForList("SELECT id,state,product_id AS product FROM support_thread WHERE id=?"+
+                (lock?" FOR UPDATE":""),id.toString());
+        if (rows.isEmpty()) throw new ResponseStatusException(NOT_FOUND);
+        return rows.getFirst();
+    }
+
+    @GetMapping("/api/admin/support/{id}")
+    Map<String,Object> inspect(@PathVariable UUID id) {
+        return conversation(thread(id,false));
+    }
+
+    @PostMapping("/api/admin/support/{id}/claim")
+    Map<String,Object> claim(@PathVariable UUID id) {
+        return tx.execute(status->{
+            var row=thread(id,true);
+            if (!"HUMAN".equals(row.get("state"))) {
+                db.update("UPDATE support_thread SET state='HUMAN',updated_at=NOW(6) WHERE id=?",id.toString());
+                row.put("state","HUMAN");
+            }
+            return conversation(row);
+        });
+    }
+
+    @PostMapping("/api/admin/support/{id}/reply")
+    Map<String,Object> reply(@PathVariable UUID id,@RequestBody Message input) {
+        input.validate();
+        return tx.execute(status->{
+            var row=thread(id,true);
+            if (!"HUMAN".equals(row.get("state"))) throw new ResponseStatusException(CONFLICT);
+            if (!repeated(id.toString(),input,"MERCHANT")) {
+                send(id.toString(),input.id(),"MERCHANT",input.text(),null);
+                db.update("UPDATE support_thread SET updated_at=NOW(6) WHERE id=?",id.toString());
+            }
+            return conversation(row);
+        });
+    }
+
     @PostMapping("/api/buyer/support/{product}")
     Map<String,Object> ask(@PathVariable long product,@RequestBody Message input,HttpServletRequest request) {
         long buyer=buyers.require(request);
