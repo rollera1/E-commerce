@@ -66,16 +66,24 @@ def verified(snapshot):
         matches = [v for v in stock.get("variantInventories", []) if v.get("vid") == vid]
         if not vid or len(matches) != 1:
             continue
-        rows = matches[0].get("inventory")
+        rows = [row for row in matches[0].get("inventory") or []
+                if row.get("countryCode") == "US" and type(row.get("verifiedWarehouse")) is int
+                and row["verifiedWarehouse"] == 1]
         if not rows:
             continue
         def count(key):
             values = [x.get(key) for x in rows]
             return sum(values) if all(type(n) is int and n >= 0 for n in values) else None
         warehouse = count("cjInventory")
-        if warehouse:
+        price = str(variant.get("variantSellPrice") or "")
+        if warehouse and re.fullmatch(r"[0-9]{1,7}(?:\.[0-9]{1,2})?", price) and Decimal(price) > 0:
+            name = variant.get("variantNameEn") or variant.get("variantKey")
+            try:
+                label = text(name, 180)
+            except ValueError:
+                continue
             variants.append({"vid": vid, "warehouse": warehouse, "factory": count("factoryInventory"),
-                             "name": text(variant.get("variantNameEn"), 180)})
+                             "country": "US", "name": label, "usd": price})
     if not variants:
         raise ExternalError("NO_VERIFIED_STOCK")
     return {"source": "CJ", "currency": "USD", "captured": snapshot["captured"], "id": pid,

@@ -3,6 +3,8 @@ import json
 import os
 import threading
 import time
+from contextlib import nullcontext
+from cj_cache import Cache
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError
@@ -25,6 +27,7 @@ def config():
                 if key.strip() in allowed:
                     settings[key.strip()] = value.strip().strip("'\"")
     settings.update({k: os.environ[k] for k in allowed if k in os.environ})
+    settings["shared_cache"] = os.name == "nt"
     return settings
 
 
@@ -48,6 +51,8 @@ def call(url, headers, body=None, *, proxy=False, timeout=12):
             return result
     except HTTPError as error:
         raise ExternalError(f"HTTP_{error.code}") from None
+    except TimeoutError:
+        raise ExternalError("TIMEOUT") from None
     except (OSError, ValueError):
         raise ExternalError("TRANSPORT_OR_FORMAT") from None
 
@@ -60,15 +65,24 @@ class Supplier:
         if settings.get("CJ_ENABLED", "").lower() != "true" or not settings.get("CJ_API_KEY"):
             raise ExternalError("CJ_DISABLED")
         self._key = settings["CJ_API_KEY"]
+        self._cache = Cache(self._key) if settings.get("shared_cache") else None
         self._transport = transport
         self._lock = threading.Lock()
         self._next = 0
         self._expires = 0
         self._token = ""
 
+    def _save(self):
+        if self._cache:
+            self._cache.save(self._token, self._expires, self._next)
+
     def _request(self, path, headers, body=None):
-        time.sleep(max(0, self._next - time.monotonic()))
-        self._next = time.monotonic() + 1.1
+        delay = self._next - time.time()
+        if delay > 2:
+            raise ExternalError("CJ_COOLDOWN")
+        time.sleep(max(0, delay))
+        self._next = time.time() + 1.1
+        self._save()
         result = self._transport(self.base + path, headers, body)
         code = result.get("code")
         if code != 200 or result.get("result") is False:
@@ -80,7 +94,18 @@ class Supplier:
     def get(self, path, params):
         if path not in self.routes:
             raise ExternalError("CJ_FORBIDDEN")
-        with self._lock:
+        try:
+            with self._lock, self._cache.locked() if self._cache else nullcontext():
+                if self._cache:
+                    self._token, self._expires, self._next = self._cache.load()
+                return self._get(path, params)
+        except TimeoutError:
+            raise ExternalError("CJ_BUSY") from None
+        except (OSError, ValueError):
+            raise ExternalError("CJ_CACHE") from None
+
+    def _get(self, path, params):
+        try:
             if time.time() + 60 >= self._expires:
                 token = self._request("authentication/getAccessToken", {}, {"apiKey": self._key})
                 try:
@@ -91,12 +116,22 @@ class Supplier:
                     if not self._token or not isinstance(self._token, str):
                         raise ValueError()
                     self._expires = expiry.timestamp()
+                    self._save()
                 except (KeyError, ValueError, TypeError):
                     raise ExternalError("CJ_TOKEN") from None
             return self._request(path + "?" + urlencode(params), {"CJ-Access-Token": self._token})
+        except ExternalError as exc:
+            code = str(exc)
+            if code in {"HTTP_401", "CJ_1600014"}:
+                self._token, self._expires = "", 0
+            if code in {"HTTP_429", "CJ_1600200", "CJ_1600201", "CJ_1600014"}:
+                self._next = time.time() + 60
+            self._save()
+            raise
 
     def search(self, term):
-        data = self.get("product/listV2", {"page": 1, "size": 10, "keyWord": term,
+        data = self.get("product/listV2", {"page": 1, "size": 20, "keyWord": term,
+                                          "countryCode": "US", "verifiedWarehouse": 1, "orderBy": 4,
                                           "startWarehouseInventory": 1})
         return [p for group in data.get("content", []) if isinstance(group, dict)
                 for p in (group.get("productList", [group]) or []) if isinstance(p, dict)]

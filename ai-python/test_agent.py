@@ -35,11 +35,21 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(result["rejected"],["STOCK_UNKNOWN","PRICE","EMPTY"])
 
     def test_supply(self):
-        entry = dict(vid="v1",inventory=[dict(cjInventory=2,factoryInventory=8)])
-        snapshot = dict(product=dict(pid="x",productNameEn="Lamp",variants=[dict(vid="v1",variantNameEn="A")]),
+        us = dict(countryCode="US",verifiedWarehouse=1,cjInventory=2,factoryInventory=8)
+        entry = dict(vid="v1",inventory=[us,dict(us,countryCode="CN"),dict(us,verifiedWarehouse=0)])
+        variant = dict(vid="v1",variantKey="White",variantSellPrice=19.5)
+        snapshot = dict(product=dict(pid="x",productNameEn="Lamp",variants=[variant]),
                         stock=dict(variantInventories=[entry]),captured="synthetic")
         self.assertEqual(agent.verified(snapshot)["variants"][0]["warehouse"],2)
-        for rows in ([],[entry,entry],[dict(entry,inventory=[dict(factoryInventory=8)])]):
+        self.assertEqual(agent.verified(snapshot)["variants"][0]["name"],"White")
+        for price in (None,0,-1,"10 -- 20","NaN"):
+            variant["variantSellPrice"] = price
+            with self.assertRaises(ExternalError):
+                agent.verified(snapshot)
+        variant["variantSellPrice"] = 10
+        for rows in ([],[entry,entry],[dict(entry,inventory=[dict(factoryInventory=8)])],
+                     [dict(entry,inventory=[dict(us,cjInventory=None)])],
+                     [dict(entry,inventory=[dict(us,cjInventory=0)])]):
             snapshot["stock"]["variantInventories"] = rows
             with self.assertRaises(ExternalError):
                 agent.verified(snapshot)
