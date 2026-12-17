@@ -22,6 +22,8 @@ class ShopTests(unittest.TestCase):
         digest = hashlib.pbkdf2_hmac("sha256", cls.password.encode(), salt, 600000)
         config = {"EC2_MODE": "test", "EC2_ADMIN_HASH": salt.hex() + ":" + digest.hex(),
                   "EC2_SHOP_DB_PASSWORD": os.environ["EC2_SHOP_DB_PASSWORD"]}
+        config["EC2_AGENT_SCRIPT"] = str(jar.parents[2] / "ai-python/agent.py")
+        config["EC2_PYTHON"] = __import__("sys").executable
         java = Path(os.environ["JAVA_HOME"]) / "bin/java"
         options = ["-Dshop.test.ttl=0"] if os.getenv("EXPIRE_TEST") else []
         process = subprocess.Popen([str(java), *options, "-jar", str(jar), "--server.port=0"],
@@ -213,6 +215,38 @@ class ShopTests(unittest.TestCase):
         self.assertEqual(self.call("GET", public)[0], 404)
         self.assertEqual(self.call("GET", public + "/image")[0], 404)
         self.assertEqual(json.loads(self.call("GET", search)[2]), [])
+
+    def test_copy(self):
+        import uuid
+        cookie = self.login()
+        path = "/api/admin/copy"
+        key = str(uuid.uuid4())
+        body = dict(id=key, pid="sample-lamp", live=False)
+        self.assertEqual(self.call("POST", path, body)[0], 401)
+
+        def post(suffix, data, expected=200):
+            code, _, raw = self.call("POST", path+suffix, data, cookie)
+            self.assertEqual(code, expected, raw[:120])
+            return json.loads(raw) if code == 200 else None
+
+        original = post("", body)
+        self.assertEqual(original["state"], "PENDING", original.get("report"))
+        self.assertEqual(post("", body)["id"], key)
+        post("", dict(body,pid="other"), 409)
+        variant = dict(sku=secrets.token_hex(8).upper(), label="White", price="10", stock=2)
+        handoff = dict(baseVersion=original["baseVersion"], image=PNG, variants=[variant])
+        post("/"+key+"/draft", handoff, 409)
+        post("/"+key+"/review", dict(approve=False, reason="Start with USB power"))
+        post("/"+key+"/review", dict(approve=True), 409)
+        child = str(uuid.uuid4())
+        revision = post("", dict(body,id=child,parent=key))
+        self.assertEqual(revision["parent"], key)
+        self.assertEqual(revision["report"]["result"]["sha256"], original["report"]["result"]["sha256"])
+        self.assertNotEqual(revision["report"]["result"]["content"],original["report"]["result"]["content"])
+        post("/"+child+"/review", dict(approve=True))
+        draft = post("/"+child+"/draft", handoff)
+        self.assertEqual(post("/"+child+"/draft", handoff), draft)
+        self.assertEqual(self.call("GET", "/api/store/products/"+str(draft["id"]))[0], 404)
 
     def test_orders(self):
         import uuid

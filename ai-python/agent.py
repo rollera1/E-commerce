@@ -1,0 +1,139 @@
+"""从标准输入读取受限任务，标准输出只返回脱敏的结构化结果。"""
+import hashlib
+import json
+import re
+import sys
+import time
+from decimal import Decimal
+from providers import ExternalError, Supplier, config, generate
+
+FIELDS = {"title": 120, "description": 5000, "seoTitle": 70, "metaDescription": 160}
+SAMPLE = {"id": "sample-lamp", "name": "Adjustable LED Desk Lamp",
+          "features": ["Three brightness settings", "Adjustable arm", "USB power"],
+          "source": "SAMPLE", "currency": "USD"}
+
+
+def text(value, limit):
+    if not isinstance(value, str) or not value.strip() or len(value) > limit:
+        raise ValueError()
+    if re.search(r"[<>\x00-\x08]|https?://|\b(?:api[_ -]?key|bearer)\b", value, re.I):
+        raise ValueError()
+    return value.strip()
+
+
+def validate(content):
+    if not isinstance(content, dict) or set(content) != set(FIELDS) | {"bulletPoints", "tags"}:
+        raise ValueError()
+    result = {k: text(content[k], length) for k, length in FIELDS.items()}
+    for key, low, high, size in [("bulletPoints", 2, 4, 240), ("tags", 1, 20, 60)]:
+        values = content[key]
+        if not isinstance(values, list) or not low <= len(values) <= high:
+            raise ValueError()
+        result[key] = [text(v, size) for v in values]
+    rendered = json.dumps(result, ensure_ascii=False)
+    if re.search(r"in stock|ships immediately|guaranteed|lifetime warranty|medical grade|"
+                 r"fda approved|100% waterproof|[\u4e00-\u9fff]", rendered, re.I):
+        raise ValueError()
+    return result
+
+
+def candidates(rows, ceiling):
+    accepted, rejected = [], []
+    for row in rows:
+        pid = str(row.get("pid") or row.get("id") or "")
+        price = str(row.get("sellPrice") or "")
+        stock = row.get("warehouseInventoryNum")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", pid):
+            rejected.append("IDENTITY")
+        elif type(stock) is not int or stock <= 0:
+            rejected.append("STOCK_UNKNOWN" if type(stock) is not int or stock < 0 else "EMPTY")
+        elif not re.fullmatch(r"\d{1,7}(?:\.\d{1,2})?", price) or not 0 < Decimal(price) <= ceiling:
+            rejected.append("PRICE")
+        else:
+            accepted.append({"id": pid, "name": text(row.get("nameEn") or row.get("productNameEn"), 240),
+                             "usd": price, "warehouse": stock})
+    return {"items": sorted(accepted, key=lambda r: (Decimal(r["usd"]), r["id"])), "rejected": rejected}
+
+
+def verified(snapshot):
+    product, stock = snapshot["product"], snapshot["stock"]
+    pid = str(product.get("pid") or product.get("id") or "")
+    if str(stock.get("pid") or pid) != pid:
+        raise ValueError()
+    variants = []
+    for variant in product.get("variants") or []:
+        vid = variant.get("vid")
+        matches = [v for v in stock.get("variantInventories", []) if v.get("vid") == vid]
+        if not vid or len(matches) != 1:
+            continue
+        rows = matches[0].get("inventory")
+        if not rows:
+            continue
+        def count(key):
+            values = [x.get(key) for x in rows]
+            return sum(values) if all(type(n) is int and n >= 0 for n in values) else None
+        warehouse = count("cjInventory")
+        if warehouse:
+            variants.append({"vid": vid, "warehouse": warehouse, "factory": count("factoryInventory"),
+                             "name": text(variant.get("variantNameEn"), 180)})
+    if not variants:
+        raise ExternalError("NO_VERIFIED_STOCK")
+    return {"source": "CJ", "currency": "USD", "captured": snapshot["captured"], "id": pid,
+            "name": text(product.get("productNameEn"), 240), "variants": variants[:50]}
+
+
+def execute(job, settings):
+    action = job["action"]
+    if action == "search":
+        limit = job["maxUsd"]
+        if type(limit) is not int or not 1 <= limit <= 100000:
+            raise ValueError()
+        return candidates(Supplier(settings).search(text(job["keyword"], 80)), limit)
+    if action != "copy":
+        raise ValueError()
+    pid = text(job["pid"], 64)
+    facts = job.get("snapshot")
+    if facts is None:
+        facts = SAMPLE if pid == SAMPLE["id"] else verified(Supplier(settings).snapshot(pid))
+    if facts["id"] != pid or facts["currency"] != "USD":
+        raise ValueError()
+    feedback = job.get("feedback") or ""
+    if feedback:
+        feedback = text(feedback, 500)
+    if job["live"] is True:
+        revision = {"reason": feedback, "previous": validate(job["previous"])} if feedback else ""
+        content, tokens = generate(settings, facts, revision)
+        mode = "MODEL"
+    elif job["live"] is False and facts == SAMPLE:
+        title = facts["name"]
+        features = facts["features"]
+        if feedback:
+            features = list(reversed(features))
+        description = title + ". " + ". ".join(features) + "."
+        content = dict(title=title, description=description, bulletPoints=features, seoTitle=title,
+                       metaDescription=description, tags=["desk lamp", "LED"])
+        tokens, mode = 0, "FIXTURE"
+    else:
+        raise ValueError()
+    digest = hashlib.sha256(json.dumps(facts, sort_keys=True).encode()).hexdigest()
+    return {"mode": mode, "snapshot": facts, "sha256": digest, "tokens": tokens if type(tokens) is int else None,
+            "content": validate(content), "steps": ["facts", "generate", "validate"]}
+
+
+def main():
+    started = time.monotonic()
+    try:
+        job = json.loads(sys.stdin.buffer.read(65536))
+        result = {"result": execute(job, config())}
+    except ExternalError as error:
+        result = {"error": str(error)}
+    except (KeyError, ValueError, TypeError, AttributeError):
+        result = {"error": "INVALID_INPUT_OR_OUTPUT"}
+    except Exception:
+        result = {"error": "UNAVAILABLE"}
+    result["durationMs"] = round(1000 * (time.monotonic() - started))
+    print(json.dumps(result))
+
+
+if __name__ == "__main__":
+    main()

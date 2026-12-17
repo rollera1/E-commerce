@@ -1,0 +1,13 @@
+CREATE TABLE copy_job (
+    id CHAR(36) CHARACTER SET ascii PRIMARY KEY,
+    source_id VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    parent_id CHAR(36) CHARACTER SET ascii,
+    live BOOLEAN NOT NULL,
+    state ENUM('RUNNING','FAILED','PENDING','REJECTED','APPROVED') NOT NULL,
+    report JSON,
+    reason VARCHAR(500),
+    created_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    FOREIGN KEY(parent_id) REFERENCES copy_job(id),
+    INDEX (created_at)
+);

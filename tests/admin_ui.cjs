@@ -9,6 +9,7 @@ async function check(browser,width) {
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   let product
+  let job
   let authenticated = false
   await page.route('**/*', route => {
     const req = route.request()
@@ -21,6 +22,19 @@ async function check(browser,width) {
     if (target === '/api/admin/session') {
       if (req.method() !== 'GET') authenticated = req.method()==='POST'
       return route.fulfill({json:{configured:true,authenticated}})
+    }
+    if (target.startsWith('/api/admin/copy')) {
+      if (target.endsWith('/review')) {
+        const review=req.postDataJSON()
+        job.state=review.approve?'APPROVED':'REJECTED'
+        job.reason=review.reason
+      } else if (req.method()==='POST') {
+        job={...req.postDataJSON(),baseVersion:0,state:'PENDING',report:{result:{tokens:0,content:{
+          title:'Desk lamp',description:'Test',seoTitle:'Desk lamp',metaDescription:'Test',bulletPoints:['A','B'],tags:['lamp']
+        }}}}
+      }
+      if(target.endsWith('/copy') && req.method()==='GET') return route.fulfill({json:job?[job]:[]})
+      return route.fulfill({json:job})
     }
     if (target === '/api/admin/products') {
       if (req.method() === 'POST') {
@@ -54,6 +68,14 @@ async function check(browser,width) {
   await fits()
   await button('下架在售版本 1')
   await page.locator('strong').filter({hasText:'已下架'}).waitFor()
+  await button('选品与文案')
+  await button('离线台灯样例')
+  await page.locator('[name=reason]').fill('Mention USB power')
+  await button('退回')
+  await button('离线返修')
+  await button('通过文案审核')
+  await page.getByText('创建待审草稿').waitFor()
+  await fits()
   await button('退出登录')
   await page.getByText('商家登录').waitFor()
   assert.deepEqual(errors,[])

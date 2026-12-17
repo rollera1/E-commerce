@@ -1,0 +1,167 @@
+package shop;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import static org.springframework.http.HttpStatus.*;
+
+@RestController
+@RequestMapping("/api/admin/copy")
+class CopyJobs {
+    private final JdbcTemplate db;
+    private final ObjectMapper json;
+    private final Catalog catalog;
+
+    CopyJobs(JdbcTemplate db, ObjectMapper json, Catalog catalog) {
+        this.db = db;
+        this.json = json;
+        this.catalog = catalog;
+    }
+
+    record Start(UUID id, String pid, UUID parent, Boolean live) {}
+    record Review(boolean approve, String reason) {}
+    record Handoff(int baseVersion, byte[] image, List<Draft.Variant> variants) {}
+    record Search(String keyword, int maxUsd) {}
+
+    private JsonNode execute(Map<String,Object> input) {
+        String script = System.getenv("EC2_AGENT_SCRIPT");
+        if (script == null || !Path.of(script).isAbsolute()) return error("AGENT_DISABLED");
+        var builder = new ProcessBuilder(System.getenv().getOrDefault("EC2_PYTHON","python"), "-E", "-s", script);
+        builder.environment().keySet().removeIf(key -> !List.of("PATH","SYSTEMROOT","TEMP","TMP","USERPROFILE",
+                "SHOP_PROVIDER_FILE").contains(key.toUpperCase(java.util.Locale.ROOT)));
+        builder.redirectError(ProcessBuilder.Redirect.DISCARD);
+        Process worker = null;
+        try {
+            worker = builder.start();
+            var stream = worker.getInputStream();
+            var output = CompletableFuture.supplyAsync(() -> {
+                try (stream) { return stream.readNBytes(131073); }
+                catch (IOException e) { return new byte[0]; }
+            });
+            try (var stdin = worker.getOutputStream()) {
+                stdin.write(json.writeValueAsBytes(input));
+            }
+            if (!worker.waitFor(155, TimeUnit.SECONDS)) return error("TIMEOUT");
+            byte[] bytes = output.get(3, TimeUnit.SECONDS);
+            if (worker.exitValue()!=0 || bytes.length>131072) return error("WORKER_FAILED");
+            var report = json.readTree(bytes);
+            if (report.has("error")) return report;
+            if (!report.path("result").isObject()) return error("INVALID_REPORT");
+            return report;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return error("INTERRUPTED");
+        } catch (Exception e) {
+            return error("WORKER_FAILED");
+        } finally {
+            if (worker!=null && worker.isAlive()) worker.destroyForcibly();
+        }
+    }
+
+    private JsonNode error(String code) {
+        return json.createObjectNode().put("error",code);
+    }
+
+    @PostMapping("/search")
+    JsonNode search(@RequestBody Search input) {
+        if (input.keyword()==null || input.keyword().isBlank() || input.keyword().length()>80)
+            throw new ResponseStatusException(BAD_REQUEST);
+        return execute(Map.of("action","search","keyword",input.keyword(),"maxUsd",input.maxUsd()));
+    }
+
+    @GetMapping
+    List<Map<String,Object>> recent() {
+        return db.queryForList("""
+                SELECT id,source_id AS pid,parent_id AS parent,state,live,reason,created_at AS createdAt
+                FROM copy_job ORDER BY created_at DESC LIMIT 50
+                """);
+    }
+
+    @GetMapping("/{id}")
+    Map<String,Object> read(@PathVariable UUID id) {
+        var rows = db.queryForList("""
+                SELECT id,source_id AS pid,parent_id AS parent,state,live,reason,CAST(report AS CHAR) AS report
+                FROM copy_job WHERE id=?
+                """,id.toString());
+        if (rows.isEmpty()) throw new ResponseStatusException(NOT_FOUND);
+        var job = rows.getFirst();
+        if (job.get("report") instanceof String text) job.put("report",json.readTree(text));
+        job.put("baseVersion",db.queryForObject("SELECT COALESCE(MAX(latest),0) FROM product WHERE source_key=?",
+                Integer.class,"agent:"+job.get("pid")));
+        return job;
+    }
+
+    @PostMapping
+    Map<String,Object> start(@RequestBody Start input) {
+        if (input.id()==null || input.live()==null || input.pid()==null || !input.pid().matches("[A-Za-z0-9_-]{1,64}"))
+            throw new ResponseStatusException(BAD_REQUEST);
+        var task = new HashMap<String,Object>();
+        task.put("action","copy");
+        task.put("pid",input.pid());
+        task.put("live",input.live());
+        String parent = input.parent()==null ? null : input.parent().toString();
+        if (parent!=null) {
+            var prior = read(input.parent());
+            if (!input.pid().equals(prior.get("pid")) || !"REJECTED".equals(prior.get("state")))
+                throw new ResponseStatusException(CONFLICT);
+            var result = ((JsonNode)prior.get("report")).path("result");
+            task.put("snapshot",result.path("snapshot"));
+            task.put("feedback",prior.get("reason"));
+            task.put("previous",result.path("content"));
+        }
+        try {
+            db.update("INSERT INTO copy_job(id,source_id,parent_id,live,state) VALUES(?,?,?,?,'RUNNING')",
+                    input.id().toString(),input.pid(),parent,input.live());
+        } catch (DuplicateKeyException repeated) {
+            var job = read(input.id());
+            if (!input.pid().equals(job.get("pid")) || !input.live().equals(job.get("live"))
+                    || !java.util.Objects.equals(parent,job.get("parent"))) throw new ResponseStatusException(CONFLICT);
+            return job;
+        }
+        var report = execute(task);
+        String state = report.path("result").path("content").isObject() ? "PENDING" : "FAILED";
+        db.update("UPDATE copy_job SET state=?,report=? WHERE id=? AND state='RUNNING'",
+                state,json.writeValueAsString(report),input.id().toString());
+        return read(input.id());
+    }
+
+    @PostMapping("/{id}/review")
+    Map<String,Object> review(@PathVariable UUID id,@RequestBody Review review) {
+        if (!review.approve() && (review.reason()==null || review.reason().isBlank() || review.reason().length()>500))
+            throw new ResponseStatusException(BAD_REQUEST);
+        if (db.update("UPDATE copy_job SET state=?,reason=? WHERE id=? AND state='PENDING'",
+                review.approve()?"APPROVED":"REJECTED",review.approve()?null:review.reason(),id.toString())!=1)
+            throw new ResponseStatusException(CONFLICT);
+        return read(id);
+    }
+
+    @PostMapping("/{id}/draft")
+    @Transactional
+    Catalog.Version draft(@PathVariable UUID id,@RequestBody Handoff input) {
+        var job = read(id);
+        if (!"APPROVED".equals(job.get("state"))) throw new ResponseStatusException(CONFLICT);
+        var copy = ((JsonNode)job.get("report")).path("result").path("content");
+        return catalog.create(new Draft("agent:"+job.get("pid"),id.toString(),input.baseVersion(),"USD",
+                copy.path("title").asString(),copy.path("description").asString(),input.image(),input.variants()));
+    }
+
+    @org.springframework.scheduling.annotation.Scheduled(fixedDelay=60000,initialDelay=60000)
+    public void recover() {
+        db.update("""
+                UPDATE copy_job SET state='FAILED',report=JSON_OBJECT('error','INTERRUPTED')
+                WHERE state='RUNNING' AND created_at<NOW()-INTERVAL 5 MINUTE
+                """);
+    }
+}

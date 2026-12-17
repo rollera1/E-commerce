@@ -1,3 +1,4 @@
+import CopyDesk from './CopyDesk'
 import Orders from './Orders'
 import {useEffect, useState} from 'react'
 
@@ -8,6 +9,7 @@ type Detail = Item & {description:string,image:string,variants:Variant[],currenc
 type Props = {exit:()=>void,expired:()=>void,error:string}
 
 export default function Catalog({exit,expired,error}:Props) {
+  const [copy,showCopy] = useState(false)
   const [orders,toggle] = useState(false)
   const [rows,setRows] = useState<Item[]>([])
   const [page,setPage] = useState(0)
@@ -77,9 +79,9 @@ export default function Catalog({exit,expired,error}:Props) {
 
   const live = rows.find(r=>r.id===detail?.id)?.published
   return <main>
-    <header><h1>{orders?'订单管理':'商品管理'}</h1><button className="plain" onClick={()=>toggle(!orders)}>{orders?'商品管理':'订单管理'}</button><button className="plain" onClick={exit}>退出登录</button></header>
+    <header><h1>{copy?'选品与文案':orders?'订单管理':'商品管理'}</h1><button className="plain" onClick={()=>{toggle(false);showCopy(!copy)}}>{copy?'返回商品':'选品与文案'}</button><button className="plain" onClick={()=>{showCopy(false);toggle(!orders)}}>{orders?'商品管理':'订单管理'}</button><button className="plain" onClick={exit}>退出登录</button></header>
     <p role="status">{message || error || (busy?'正在同步…':'')}</p>
-    {orders ? <Orders expired={expired}/> : <fieldset disabled={busy} className="desk">
+    {copy ? <CopyDesk expired={expired} created={id=>{showCopy(false);void run(()=>load(0,id))}}/> : orders ? <Orders expired={expired}/> : <fieldset disabled={busy} className="desk">
       <aside>
         <button onClick={()=>{setDetail(undefined);setDraftId(crypto.randomUUID());setCount(1);setMessage('')}}>＋ 新建商品</button>
         {rows.map(row=><button className="row" aria-pressed={row.id===detail?.id} key={row.id}
