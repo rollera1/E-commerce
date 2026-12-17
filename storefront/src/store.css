@@ -1,4 +1,7 @@
 * {box-sizing:border-box}
+.support {border-top:1px solid #c5d2ce;margin-top:1rem;padding:1rem 0;overflow-wrap:anywhere}
+.support small {display:block;color:#426762}
+.support form {display:flex;align-items:end;gap:.5rem;flex-wrap:wrap}
 body {margin:0;color:#142f2d;background:#fafbf8;font:16px/1.5 "Segoe UI",sans-serif}
 fieldset {border:0;padding:0;margin:auto;width:min(1220px,92%);min-width:0}
 header,nav,.heading,.line,.search,.brand {display:flex;align-items:center;gap:1rem;flex-wrap:wrap}

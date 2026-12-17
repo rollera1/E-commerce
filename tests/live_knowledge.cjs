@@ -48,6 +48,47 @@ const headers={Origin:base,'X-Shop-Request':'1'}
       assert.equal((await (await buyer.request.get(base+'/api/store/products/'+id)).json()).title,title)
       console.log('version',version,'PASS')
     }
+    const productId=route.split('/').at(-2)
+    const support=base+'/api/buyer/support/'+productId
+    const productUrl=base+'/shop/products/'+productId
+    assert.equal((await buyer.request.get(support)).status(),401)
+    async function login(tab) {
+      await tab.goto(productUrl)
+      const press=name=>tab.getByRole('button',{name,exact:true}).click()
+      await press('Sign in for product support')
+      await press('Create an account')
+      await tab.locator('[name=handle]').fill(randomBytes(8).toString('hex'))
+      await tab.locator('[name=password]').fill(randomBytes(12).toString('hex'))
+      await press('Create account')
+      await press('Ask about this item')
+      await tab.getByLabel('Your question').waitFor()
+    }
+    await login(buyer)
+    async function ask(text) {
+      await buyer.getByLabel('Your question').fill(text)
+      const pending=buyer.waitForResponse(r=>r.url()===support&&r.request().method()==='POST')
+      await buyer.getByRole('button',{name:'Send',exact:true}).click()
+      const response=await pending
+      assert.equal(response.status(),200)
+      return response.request().postDataJSON()
+    }
+    const first=await ask('What power does this have?')
+    await buyer.getByText(/Source: Merchant note/).waitFor()
+    const replay=await buyer.request.post(support,{headers,data:first})
+    assert.equal((await replay.json()).messages.length,2)
+    assert.equal((await buyer.request.post(support,{headers,data:{...first,text:'Changed'}})).status(),409)
+    await ask('More details')
+    await buyer.getByText(/Source: Product description/).waitFor()
+    await buyer.reload()
+    await buyer.getByRole('button',{name:'Ask about this item'}).click()
+    await buyer.getByText(/Source: Merchant note/).waitFor()
+    const other=await browser.newPage()
+    await login(other)
+    assert.equal((await (await other.request.get(support)).json()).messages.length,0)
+    await ask('Is it waterproof?')
+    await buyer.getByText(/Refresh to check/).waitFor()
+    assert.equal((await (await buyer.request.get(support)).json()).state,'WAITING')
+    console.log('support PASS')
     await click('下架在售版本 2')
     await page.locator('strong').filter({hasText:'已下架'}).waitFor()
     const hidden=await (await page.request.get(route)).json()

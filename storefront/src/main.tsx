@@ -1,4 +1,5 @@
 import React, {useEffect, useState} from 'react'
+import Support from './Support'
 import {createRoot} from 'react-dom/client'
 import Checkout, {type Order} from './Checkout'
 import './store.css'
@@ -164,7 +165,10 @@ function Store() {
             return <div className="line" key={v.sku}><b>{v.label}</b><span>{usd(v.priceMinor)}</span>
               <button className="solid" disabled={n>=Math.min(99,v.available)} onClick={()=>number(v.sku,n+1)}>
                 {!v.available?'Sold out':!account?'Sign in to add':n>=Math.min(99,v.available)?'Limit reached':'Add to bag'}</button></div>
-          })}</div></article>}
+          })}
+          {account?<Support key={account+':'+detail.id} product={detail.id} api={api}/>:
+            <button onClick={()=>setPanel('login')}>Sign in for product support</button>}
+        </div></article>}
       {(panel==='login'||signup)&&<form className="narrow" onSubmit={submit(async data=>{
         const credentials=Object.fromEntries(data)
         if (signup) await api(buyer+'/accounts','POST',credentials)
