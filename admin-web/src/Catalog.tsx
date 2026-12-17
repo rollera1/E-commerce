@@ -7,6 +7,7 @@ type Item = {id:number, title:string, version:number, state:keyof typeof states,
 type Variant = {sku:string,label:string,priceMinor:number,available:number,onHand:number,stockVersion:number}
 type Detail = Item & {description:string,image:string,variants:Variant[],currency:string}
 type Props = {exit:()=>void,expired:()=>void,error:string}
+type Knowledge = {status:'OFFLINE'|'READY'|'PENDING',note:string,revision:number,version?:number,title?:string}
 
 export default function Catalog({exit,expired,error}:Props) {
   const [copy,showCopy] = useState(false)
@@ -15,6 +16,8 @@ export default function Catalog({exit,expired,error}:Props) {
   const [page,setPage] = useState(0)
   const [currency,setCurrency] = useState('')
   const [detail,setDetail] = useState<Detail>()
+  const [knowledge,setKnowledge]=useState<Knowledge>()
+  useEffect(()=>setKnowledge(undefined),[detail?.id,detail?.version,detail?.state])
   const [busy,setBusy] = useState(false)
   const [message,setMessage] = useState('')
   const [draftId,setDraftId] = useState(() => crypto.randomUUID())
@@ -117,6 +120,23 @@ export default function Catalog({exit,expired,error}:Props) {
             {detail.state==='APPROVED' && <button onClick={()=>change('publish',detail.version)}>确认发布</button>}
             {live && <button className="plain" onClick={()=>change('withdraw',live)}>下架在售版本 {live}</button>}
           </footer>
+          <h3>客服知识</h3>
+          <button className="plain" onClick={()=>run(async()=>{
+            setKnowledge(await request('/'+detail.id+'/knowledge/sync',{}))
+          })}>同步并查看知识</button>
+          {knowledge&&<form key={detail.id+'-'+knowledge.revision} onSubmit={event=>{
+            event.preventDefault()
+            const note=new FormData(event.currentTarget).get('note')
+            void run(async()=>{
+              setKnowledge(await request('/'+detail.id+'/knowledge',{note,revision:knowledge.revision},'PUT'))
+              setMessage('人工说明已保存')
+            })
+          }}>
+            <p>{knowledge.status==='READY'?'已同步版本 '+knowledge.version+' · '+knowledge.title:
+              knowledge.status==='OFFLINE'?'商品未在售，客服不可引用':'待同步，客服暂不可引用'}</p>
+            <label>英文客服说明<textarea name="note" maxLength={1500} defaultValue={knowledge.note}/></label>
+            <button>保存人工说明</button>
+          </form>}
         </> : <form key={draftId} onSubmit={event=>{
           event.preventDefault()
           const form = event.currentTarget

@@ -35,12 +35,14 @@ class CopyJobs {
     record Handoff(int baseVersion, byte[] image, List<Draft.Variant> variants) {}
     record Search(String keyword, int maxUsd, UUID id) {}
 
-    private JsonNode execute(Map<String,Object> input) {
+    JsonNode execute(Map<String,Object> input) {
         String script = System.getenv("EC2_AGENT_SCRIPT");
         if (script == null || !Path.of(script).isAbsolute()) return error("AGENT_DISABLED");
         var builder = new ProcessBuilder(System.getenv().getOrDefault("EC2_PYTHON","python"), "-E", "-s", script);
         builder.environment().keySet().removeIf(key -> !List.of("PATH","SYSTEMROOT","TEMP","TMP","USERPROFILE",
                 "SHOP_PROVIDER_FILE","EC2_MODE","EC2_WORKER_PASSWORD").contains(key.toUpperCase(java.util.Locale.ROOT)));
+        if (!List.of("search","copy").contains(input.get("action")))
+            builder.environment().remove("SHOP_PROVIDER_FILE");
         builder.redirectError(ProcessBuilder.Redirect.DISCARD);
         Process worker = null;
         try {

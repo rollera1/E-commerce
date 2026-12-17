@@ -146,7 +146,10 @@ def main():
     started = time.monotonic()
     try:
         job = json.loads(sys.stdin.buffer.read(65536))
-        if os.getenv("EC2_WORKER_PASSWORD"):
+        if job["action"] in {"sync","note","knowledge"}:
+            from knowledge import dispatch
+            result = {"result":dispatch(job)}
+        elif os.getenv("EC2_WORKER_PASSWORD"):
             from runtime import dispatch
             result = dispatch(job, config(), execute)
         else:
