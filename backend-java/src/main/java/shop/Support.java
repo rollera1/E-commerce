@@ -95,7 +95,14 @@ class Support {
 
     @GetMapping("/api/admin/support/{id}")
     Map<String,Object> inspect(@PathVariable UUID id) {
-        return conversation(thread(id,false));
+        var result=conversation(thread(id,false));
+        result.put("sources",db.queryForList("""
+                SELECT r.version,j.id AS copyId,j.state,j.execution_request->>'$.selectionId' AS selectionId
+                FROM product_revision r JOIN product p ON p.id=r.product_id
+                JOIN copy_job j ON j.id=r.generation_key AND p.source_key=CONCAT('agent:',j.source_id)
+                WHERE r.product_id=? AND r.state IN ('LIVE','RETIRED') ORDER BY r.version DESC LIMIT 20
+                """,result.get("product")));
+        return result;
     }
 
     @PostMapping("/api/admin/support/{id}/claim")

@@ -75,3 +75,16 @@ os._exit(23)
             self.first.invoke("generate",tool)
         tool.assert_not_called()
         self.assertEqual(self.first.read()["state"],"cancelled")
+
+    def test_selection_link(self):
+        key = str(uuid.uuid4())
+        selection = Run(self.db,key)
+        selection.claim(dict(action="search",runId=key))
+        selection.finish({"result":{"items":[{"id":"lamp"}],"maxUsd":"20"}})
+        job = dict(selectionId=key,pid="lamp",maxUsd="20")
+        self.first.check_selection(job)
+        for invalid in (dict(pid="other"),dict(maxUsd="21"),dict(selectionId=self.key)):
+            with self.assertRaisesRegex(ExternalError,"SELECTION_MISMATCH"):
+                self.first.check_selection(job|invalid)
+        self.assertEqual(selection.trace()["result"]["state"],"succeeded")
+        self.first.cancel()

@@ -1,10 +1,11 @@
 import {useEffect,useState} from 'react'
 
 type Copy = {title:string,description:string,bulletPoints:string[],seoTitle:string,metaDescription:string,tags:string[]}
-type Job = {baseVersion:number,id:string,pid:string,parent?:string,state:string,live:boolean,reason?:string,
+type Job = {title?:string,createdAt?:string,baseVersion:number,id:string,pid:string,parent?:string,selectionId?:string,state:string,live:boolean,reason?:string,
   report?:{error?:string,durationMs:number,result?:{mode:string,tokens:number,content:Copy}}}
 type Candidate = {id:string,name:string,usd:string,warehouse:number,matches:string[]}
 const errors:Record<string,string> = {
+  SELECTION_MISMATCH:'商品或预算与选品记录不符，未调用模型。',
   TRANSPORT_OR_FORMAT:'连接或响应格式异常，调用结果未知。请先核对用量。',
   TIMEOUT:'请求超时，请先核对用量。',
   CONNECT_ERROR:'无法连接服务，请检查网络与代理。',
@@ -21,14 +22,19 @@ const errors:Record<string,string> = {
   NO_VERIFIED_STOCK:'没有可核验的美国仓现货规格。'
 }
 type Props = {expired:()=>void,created:(id:number)=>void}
+const labels:Record<string,string>={claim:'领取任务',finish:'结束',verify:'核验库存',generate:'生成文案',selection:'选品',running:'运行中',started:'已开始',saved:'已保存',succeeded:'成功',failed:'失败',cancelled:'已取消',cancel:'取消'}
+const translate=(s:string)=>labels[s]||s
 const states:Record<string,string> = {PENDING:'待审核',REJECTED:'已退回',APPROVED:'已通过',FAILED:'失败',RUNNING:'生成中'}
 
 export default function CopyDesk({expired,created}:Props) {
+  const [group,filter]=useState('real')
   const [jobs,list]=useState<Job[]>([])
   const [job,select]=useState<Job>()
   const [items,results]=useState<Candidate[]>([])
   const [chosen,choose]=useState<Candidate>()
   const [budget,setBudget]=useState<string>()
+  const [selectionId,setSelectionId]=useState<string>()
+  const [trace,setTrace]=useState<{id:string,state:string,attempt:number,steps:{tool:string,outcome:string,ms:number}[]}>()
   const [busy,pending]=useState(false)
   const [message,notify]=useState('')
   const data=job?.report?.result
@@ -53,7 +59,7 @@ export default function CopyDesk({expired,created}:Props) {
   async function refresh(id?:string) {
     const rows:Job[]=await api()
     list(rows)
-    const key=id||rows[0]?.id
+    const key=id||rows.find(row=>row.pid!=='sample-lamp')?.id
     if(key) select(await api('/'+key))
   }
   useEffect(()=>{void run(()=>refresh())},[])
@@ -73,15 +79,18 @@ export default function CopyDesk({expired,created}:Props) {
   },[job,busy])
   function start(pid:string,live:boolean,parent?:string,maxUsd?:string) {
     void run(async()=>{
-      const result=await api('',{id:crypto.randomUUID(),pid,live,parent,maxUsd})
+      const result=await api('',{id:crypto.randomUUID(),pid,live,parent,maxUsd,selectionId:maxUsd?selectionId:undefined})
       await refresh(result.id)
     })
   }
   return <fieldset className="desk" disabled={busy}>
-    <aside><button onClick={()=>run(()=>refresh(job?.id))}>刷新任务</button>
-      {jobs.map(j=><button className="row" key={j.id} aria-pressed={j.id===job?.id}
+    <aside><div className="tools"><b>任务记录</b><button className="plain" onClick={()=>run(()=>refresh(job?.id))}>刷新任务</button></div>
+      <div className="tabs">{[['real','货源商品'],['sample','样例'],['all','全部']].map(([value,label])=>
+        <button key={value} aria-pressed={group===value} onClick={()=>filter(value)}>{label}</button>)}</div>
+      {jobs.filter(j=>group==='all'||(j.pid==='sample-lamp')===(group==='sample')).map(j=><button className="row" data-task={j.id} key={j.id} aria-pressed={j.id===job?.id}
         onClick={()=>run(async()=>select(await api('/'+j.id)))}>
-        {j.pid}<small>{states[j.state]} · {j.live?'真实模型':'离线样例'} · {j.id.slice(0,8)}</small></button>)}
+        <b>{j.pid==='sample-lamp'?'台灯文案样例':j.title||'货源商品文案'}</b>
+        <small><span className={'badge '+j.state}>{states[j.state]}</span> {j.parent?'返修':'首稿'} · {j.createdAt?.replace('T',' ').slice(5,16)}</small></button>)}
     </aside>
     <section>
       <h2>选品与英文文案</h2>
@@ -91,7 +100,9 @@ export default function CopyDesk({expired,created}:Props) {
         results([])
         choose(undefined)
         void run(async()=>{
-          const response=await api('/search',{id:crypto.randomUUID(),keyword:form.get('keyword'),maxUsd:Number(form.get('maxUsd'))})
+          const id=crypto.randomUUID()
+          const response=await api('/search',{id,keyword:form.get('keyword'),maxUsd:Number(form.get('maxUsd'))})
+          setSelectionId(id)
           results(response.result.items)
           const {keywords,maxUsd,rejected,items}=response.result
           setBudget(maxUsd)
@@ -111,8 +122,21 @@ export default function CopyDesk({expired,created}:Props) {
       <button className="plain" onClick={()=>start('sample-lamp',false)}>离线台灯样例</button>
       <button className="plain" onClick={()=>start('sample-lamp',true)}>用真实模型生成台灯文案</button>
       <p role="status">{busy?'正在处理…':message}</p>
-      {job&&<div key={job.id}><h3>{states[job.state]} · {job.pid}</h3>
-        <small>{job.id}　{job.live?'真实模型':'离线样例'}　{data?.tokens??'—'} tokens</small>
+      {job&&<div key={job.id}><h3><span className={'badge '+job.state}>{states[job.state]}</span> {copy?.title||'文案任务'}</h3>
+        <details><summary>任务详情与执行记录</summary>
+        <small>货源编号 {job.pid}</small>
+        <small>{job.id}　{job.live?'真实模型':'离线样例'}　{data?.tokens??'—'} 个词元</small>
+        <p>文案耗时 {job.report?.durationMs??'—'} 毫秒 · 仅生成，须人工审核</p>
+        {[job.id,job.selectionId].map(id=>id&&<div key={id} style={{overflowWrap:'anywhere'}}>
+          <button className="plain" onClick={()=>run(async()=>{
+            const report=await api('/'+id+'/trace')
+            setTrace({id,...report.result})
+          })}>{id===job.id?'查看文案步骤':'查看选品步骤'}</button>
+          {id!==job.id&&<small>只读检索 · {id}</small>}
+          {trace?.id===id&&<div><p>{translate(trace.state)} · 领取 {trace.attempt} 次</p>
+            {trace.steps.map((s,i)=><small key={i}>{translate(s.tool)} · {translate(s.outcome)} · {s.ms} 毫秒</small>)}</div>}
+        </div>)}
+        </details>
         {job.parent&&<button className="plain" onClick={()=>run(()=>refresh(job.parent))}>查看父版本</button>}
         {job.report?.error&&<p>{errors[job.report.error]||job.report.error}</p>}
         {job.state==='RUNNING'&&<button onClick={()=>run(async()=>{

@@ -153,13 +153,48 @@ class Catalog {
     }
 
     @GetMapping("/api/admin/products")
-    Map<String,Object> index(@RequestParam(defaultValue="0") int page) {
-        if (page < 0) throw new ResponseStatusException(BAD_REQUEST);
-        return Map.of("currency", currency, "items", db.queryForList("""
-                SELECT p.id,p.published,r.version,r.title,r.state FROM product p
+    Map<String,Object> index(@RequestParam(defaultValue="0") int page,
+            @RequestParam(defaultValue="") String q,@RequestParam(defaultValue="ALL") String state,
+            @RequestParam(defaultValue="new") String sort) {
+        if (page < 0 || q.length()>100 || !List.of("ALL","CURRENT","LIVE","APPROVED","DRAFT","RETIRED","TEST").contains(state))
+            throw new ResponseStatusException(BAD_REQUEST);
+        String ordering=switch(sort) {
+            case "new" -> "p.id DESC";
+            case "stock" -> "available,p.id DESC";
+            case "price" -> "priceMinor,p.id DESC";
+            default -> throw new ResponseStatusException(BAD_REQUEST);
+        };
+        String filter="""
+                FROM product p
                 JOIN product_revision r ON r.product_id=p.id AND r.version=p.latest
-                ORDER BY p.id DESC LIMIT 20 OFFSET ?
-                """, page * 20L));
+                WHERE (?='ALL' OR (?='CURRENT' AND (p.published IS NOT NULL OR NOT (%s))) OR r.state=?
+                    OR (?='TEST' AND (%s)))
+                AND (LOCATE(?,r.title)>0 OR EXISTS(SELECT 1 FROM product_variant v
+                    WHERE v.product_id=p.id AND v.version=r.version AND LOCATE(?,v.sku)>0))
+                """;
+        String synthetic="p.source_key='agent:sample-lamp' OR REGEXP_LIKE(CONVERT(p.source_key USING utf8mb4),'^[A-F0-9]{16}$','c') OR REGEXP_LIKE(r.title,'^Arc Desk Lamp [A-F0-9]{12}$','c')";
+        if (!"test".equals(System.getenv("EC2_MODE"))) synthetic="FALSE";
+        filter=filter.formatted(synthetic,synthetic);
+        Object[] args={state,state,state,state,q.strip(),q.strip()};
+        var items=db.queryForList("""
+                SELECT p.id,p.published,r.version,r.title,r.state,
+                  CASE WHEN p.source_key LIKE 'agent:%' THEN 'agent'
+                       WHEN p.source_key LIKE 'demo:%' THEN 'demo' ELSE 'manual' END AS origin,
+                  (SELECT MIN(v.price_minor) FROM product_variant v
+                   WHERE v.product_id=p.id AND v.version=r.version) AS priceMinor,
+                  (SELECT SUM(i.on_hand-i.reserved) FROM product_variant v JOIN inventory i ON v.sku=i.sku
+                   WHERE v.product_id=p.id AND v.version=r.version) AS available,
+                  (SELECT COUNT(*) FROM product_variant v WHERE v.product_id=p.id AND v.version=r.version) AS variants
+                """+filter+" ORDER BY "+ordering+" LIMIT 20 OFFSET "+(page*20L),args);
+        return Map.of("currency",currency,"items",items,"total",db.queryForObject("SELECT COUNT(*) "+filter,Long.class,args));
+    }
+
+    @GetMapping(value="/api/admin/products/{id}/image",produces="image/png")
+    byte[] thumbnail(@PathVariable long id,@RequestParam int version) {
+        var images=db.queryForList("SELECT image FROM product_revision WHERE product_id=? AND version=?",
+                byte[].class,id,version);
+        if (images.isEmpty()) throw new ResponseStatusException(NOT_FOUND);
+        return images.getFirst();
     }
 
     @GetMapping("/api/admin/products/{id}")

@@ -30,7 +30,7 @@ class CopyJobs {
         this.catalog = catalog;
     }
 
-    record Start(UUID id, String pid, UUID parent, Boolean live, java.math.BigDecimal maxUsd) {}
+    record Start(UUID id, String pid, UUID parent, Boolean live, java.math.BigDecimal maxUsd, UUID selectionId) {}
     record Review(boolean approve, String reason) {}
     record Handoff(int baseVersion, byte[] image, List<Draft.Variant> variants) {}
     record Search(String keyword, int maxUsd, UUID id) {}
@@ -87,7 +87,9 @@ class CopyJobs {
     @GetMapping
     List<Map<String,Object>> recent() {
         return db.queryForList("""
-                SELECT id,source_id AS pid,parent_id AS parent,state,live,reason,created_at AS createdAt
+                SELECT id,source_id AS pid,parent_id AS parent,state,live,reason,created_at AS createdAt,
+                    COALESCE(report->>'$.result.content.title',execution_request->>'$.previous.title',
+                             report->>'$.result.snapshot.name') AS title
                 FROM copy_job ORDER BY created_at DESC LIMIT 50
                 """);
     }
@@ -95,7 +97,8 @@ class CopyJobs {
     @GetMapping("/{id}")
     Map<String,Object> read(@PathVariable UUID id) {
         var rows = db.queryForList("""
-                SELECT id,source_id AS pid,parent_id AS parent,state,live,reason,CAST(report AS CHAR) AS report
+                SELECT id,source_id AS pid,parent_id AS parent,state,live,reason,CAST(report AS CHAR) AS report,
+                       execution_request->>'$.selectionId' AS selectionId
                 FROM copy_job WHERE id=?
                 """,id.toString());
         if (rows.isEmpty()) throw new ResponseStatusException(NOT_FOUND);
@@ -104,6 +107,11 @@ class CopyJobs {
         job.put("baseVersion",db.queryForObject("SELECT COALESCE(MAX(latest),0) FROM product WHERE source_key=?",
                 Integer.class,"agent:"+job.get("pid")));
         return job;
+    }
+
+    @GetMapping("/{id}/trace")
+    JsonNode trace(@PathVariable UUID id) {
+        return execute(Map.of("action","trace","runId",id.toString()));
     }
 
     @PostMapping
@@ -122,6 +130,8 @@ class CopyJobs {
                     limit.compareTo(java.math.BigDecimal.valueOf(100000))>0)
                 throw new ResponseStatusException(BAD_REQUEST);
             task.put("maxUsd",limit.toPlainString());
+            if (input.selectionId()==null && input.live()) throw new ResponseStatusException(BAD_REQUEST);
+            if (input.selectionId()!=null) task.put("selectionId",input.selectionId().toString());
         }
         if (parent!=null) {
             var prior = read(input.parent());
@@ -131,6 +141,7 @@ class CopyJobs {
             task.put("snapshot",result.path("snapshot"));
             task.put("feedback",prior.get("reason"));
             task.put("previous",result.path("content"));
+            if (prior.get("selectionId")!=null) task.put("selectionId",prior.get("selectionId"));
         }
         try {
             db.update("INSERT INTO copy_job(id,source_id,parent_id,live,state,execution_request) VALUES(?,?,?,?,'RUNNING',?)",

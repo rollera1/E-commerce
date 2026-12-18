@@ -26,12 +26,12 @@ export default function Orders({expired}:{expired:()=>void}) {
   }
 
   useEffect(()=>{void refresh()},[])
-  return <section><h2>最近订单</h2>
-    <button disabled={busy} onClick={()=>refresh()}>刷新订单</button>
+  return <section><header><h2>最近订单</h2>
+    <button className="plain" disabled={busy} onClick={()=>refresh()}>刷新订单</button></header>
     <p role="status">{notice}</p>
     {!items.length&&!busy&&<p>暂无订单</p>}
     {items.map(o=><div className="stock" key={o.id}>
-      <b>订单 #{o.id}</b><span>USD {(o.totalMinor/100).toFixed(2)}</span><span>{status[o.status]}</span>
+      <b>订单 #{o.id}</b><span>USD {(o.totalMinor/100).toFixed(2)}</span><div><span className={'badge '+o.status}>{status[o.status]}</span></div>
       {o.status==='PAID'?<button disabled={busy} onClick={()=>refresh(o.id)}>模拟发货</button>:o.tracking}
     </div>)}
   </section>

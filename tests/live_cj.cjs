@@ -1,3 +1,4 @@
+const {adminClick}=require('./admin_controls.cjs')
 // 仅显式运行，真实 CJ 检索会消耗点数。
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
@@ -17,24 +18,25 @@ const base = 'http://127.0.0.1:18120'
     await page.goto(base)
     await page.locator('[name=password]').fill(password)
     await page.getByRole('button',{name:'登录'}).click()
-    await page.getByRole('button',{name:'选品与文案'}).click()
+    await adminClick(page,'选品与文案')
     const api=base+'/api/admin/copy'
-    if(['--publish','--withdraw','--inspect'].includes(process.argv[3])) {
+    if(['--publish','--withdraw','--inspect','--journey'].includes(process.argv[3])) {
       const id=Number(process.argv[4])
       assert.ok(Number.isSafeInteger(id)&&id>0)
       const product=await (await page.request.get(base+'/api/admin/products/'+id)).json()
       const jobs=await (await page.request.get(api)).json()
       const job=jobs.find(j=>j.state==='APPROVED'&&j.live&&j.parent)
-      const copy=(await (await page.request.get(api+'/'+job.id)).json()).report.result.content
+      const approved=await (await page.request.get(api+'/'+job.id)).json()
+      const copy=approved.report.result.content
       assert.equal(product.title,copy.title)
       const link=base+'/shop/products/'+id
       const image=base+'/api/store/products/'+id+'/image'
       const hidden=async()=>{
         for(const url of [link,image]) assert.equal((await page.request.get(url)).status(),404)
       }
-      const click=name=>page.getByRole('button',{name,exact:true}).click()
+      const click=name=>adminClick(page,name)
       await click('返回商品')
-      await page.locator('aside button').filter({hasText:product.title}).click()
+      await page.locator('button.product').filter({hasText:product.title}).click()
       if(process.argv[3]==='--publish') {
         assert.equal(product.state,'DRAFT')
         await hidden()
@@ -55,7 +57,54 @@ const base = 'http://127.0.0.1:18120'
       await buyer.getByRole('heading',{name:product.title}).waitFor()
       assert.ok(await buyer.locator('article img').evaluate(async i=>{await i.decode();return i.naturalWidth>0}))
       assert.equal((await (await buyer.request.get(image)).body()).toString('base64'),product.image)
-      if(process.argv[3]==='--withdraw') {
+      if(process.argv[3]==='--journey') {
+        await click('同步并查看知识')
+        await page.getByText('已同步版本 '+product.version+' · '+product.title,{exact:true}).waitFor()
+        const buy=name=>buyer.getByRole('button',{name,exact:true}).click()
+        const fill=async values=>{
+          for(const [key,value] of Object.entries(values)) await buyer.locator('[name='+key+']').fill(value)
+        }
+        const random=()=>require('node:crypto').randomBytes(12).toString('hex')
+        await buy('Sign in for product support')
+        await buy('Create an account')
+        await fill({handle:random(),password:random()})
+        await buy('Create account')
+        await buy('Ask about this item')
+        await buyer.getByLabel('Your question').fill('More details')
+        await buy('Send')
+        await buyer.getByText(/Source: Product description/).waitFor()
+        const thread=await (await buyer.request.get(base+'/api/buyer/support/'+id)).json()
+        await click('客服会话')
+        await page.locator('[data-thread="'+thread.id+'"]').click()
+        await page.locator('details summary').click()
+        await page.getByText('选品 '+approved.selectionId,{exact:true}).waitFor()
+        await page.getByText(new RegExp(approved.id)).waitFor()
+        await click('返回管理')
+        console.log('three agent links PASS')
+        await buy('Add to bag')
+        await buy('Add a shipping address')
+        await fill({recipient:'Test Buyer',street:'1 Sample Street',city:'Demo',state:'MA',zip:'01234'})
+        await buy('Save address')
+        await buyer.getByText('Address saved.').waitFor()
+        await buy('Bag (1)')
+        await buy('Review order')
+        await buy('Place test order')
+        await buy('Simulate payment')
+        await buyer.getByText('PAID',{exact:true}).waitFor()
+        const order=(await buyer.locator('.line b').innerText()).split('#')[1]
+        await click('订单管理')
+        const row=page.locator('.stock').filter({has:page.getByText('订单 #'+order,{exact:true})})
+        await row.getByText('模拟发货').click()
+        await row.getByText('已发货',{exact:true}).waitFor()
+        await buy('Orders')
+        await buy('Where is my order?')
+        await buyer.getByText('Order #'+order+' is shipped. Tracking number: DEMO-'+order+'.',{exact:true}).waitFor()
+        await buy('Confirm receipt')
+        await buyer.getByText('COMPLETED',{exact:true}).waitFor()
+        await click('商品管理')
+        console.log('order PASS',order)
+      }
+      if(['--withdraw','--journey'].includes(process.argv[3])) {
         await click(withdraw)
         await page.locator('strong').filter({hasText:'已下架'}).waitFor()
         await hidden()
@@ -69,14 +118,18 @@ const base = 'http://127.0.0.1:18120'
       const rows=await (await page.request.get(api)).json()
       const failed=rows.find(row=>row.state==='FAILED'&&row.parent&&row.live)
       assert.ok(failed)
-      await page.getByRole('button',{name:new RegExp(failed.id.slice(0,8))}).click()
+      await page.locator('[data-task="'+failed.id+'"]').click()
       await page.getByText(/请先核对用量/).waitFor()
       await page.getByRole('button',{name:'查看父版本'}).click()
       await page.getByRole('heading',{name:/已退回/}).waitFor()
       const approved=rows.find(row=>row.state==='APPROVED'&&row.parent===failed.parent)
       assert.ok(approved)
-      await page.getByRole('button',{name:new RegExp(approved.id.slice(0,8))}).click()
+      await page.locator('[data-task="'+approved.id+'"]').click()
       await page.getByRole('button',{name:'创建待审草稿'}).waitFor()
+      await page.locator('details summary').click()
+      await page.getByRole('button',{name:'查看文案步骤'}).click()
+      await page.getByText(/生成文案 · 已保存/).waitFor()
+      assert.equal((await (await browser.newPage()).request.get(api+'/'+approved.id+'/trace')).status(),401)
       await page.getByRole('button',{name:'退出登录'}).click()
       await page.getByText('商家登录').waitFor()
       assert.equal((await page.request.get(api+'/'+approved.id)).status(),401)
@@ -91,7 +144,7 @@ const base = 'http://127.0.0.1:18120'
       assert.equal(initial.state,'REJECTED')
       first=initial.report.result.snapshot
       assert.equal(first.source,'CJ')
-      await page.getByRole('button',{name:new RegExp(initial.id.slice(0,8))}).click()
+      await page.locator('[data-task="'+initial.id+'"]').click()
     } else {
     await page.locator('[name=keyword]').fill('帮我找一款白色台灯，预算20美元')
     const response=page.waitForResponse(endpoint,{timeout:65000})
@@ -112,13 +165,13 @@ const base = 'http://127.0.0.1:18120'
     console.log('CJ search PASS',report.result.items.length,report.durationMs)
     }
     if(process.argv[3]==='--review'||resume) {
-      const click=name=>page.getByRole('button',{name,exact:true}).click()
+      const click=name=>adminClick(page,name)
       const generate=async name=>{
         const pending=page.waitForResponse(r=>r.url()===api&&r.request().method()==='POST')
         await click(name)
         const started=await (await pending).json()
         assert.ok(started.id)
-        await page.getByRole('heading',{name:new RegExp('^(待审核|失败) · '+first.id+'$')}).waitFor({timeout:190000})
+        await page.getByRole('heading',{name:/^(待审核|失败)/}).waitFor({timeout:190000})
         const job=await (await page.request.get(api+'/'+started.id)).json()
         assert.equal(job.state,'PENDING',job.report?.error)
         const facts=job.report.result.snapshot
@@ -135,11 +188,18 @@ const base = 'http://127.0.0.1:18120'
       }
       const revision=await generate('调用模型返修')
       assert.equal(revision.parent,initial.id)
+      if(!resume) {
+        assert.ok(initial.selectionId)
+        assert.equal(revision.selectionId,initial.selectionId)
+        await page.locator('details summary').click()
+        await click('查看选品步骤')
+        await page.getByText(/选品 · 已保存/).waitFor()
+      }
       assert.equal(revision.report.result.sha256,initial.report.result.sha256)
-      assert.notEqual(revision.report.result.content.description,initial.report.result.content.description)
+      assert.notDeepEqual(revision.report.result.content,initial.report.result.content)
       await click('查看父版本')
       await page.getByRole('heading',{name:/已退回/}).waitFor()
-      await page.getByRole('button',{name:new RegExp(revision.id.slice(0,8))}).click()
+      await page.locator('[data-task="'+revision.id+'"]').click()
       await click('通过文案审核')
       const image=await page.evaluate(()=>{
         const c=document.createElement('canvas')

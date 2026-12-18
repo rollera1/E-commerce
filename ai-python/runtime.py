@@ -2,6 +2,7 @@
 import os
 import time
 import uuid
+from decimal import Decimal
 
 from providers import ExternalError
 
@@ -29,6 +30,22 @@ class Run:
 
     def read(self):
         return self.db.execute("SELECT * FROM agent.run WHERE id=%s", (self.id,)).fetchone()
+
+    def check_selection(self, job):
+        row = self.db.execute("""SELECT report FROM agent.run
+            WHERE id=%s AND kind='selection' AND state='succeeded'""",(job["selectionId"],)).fetchone()
+        result = row["report"]["result"] if row else None
+        if (not result or not any(item["id"] == job["pid"] for item in result["items"])
+                or Decimal(job["maxUsd"]) > Decimal(result["maxUsd"])):
+            raise ExternalError("SELECTION_MISMATCH")
+
+    def trace(self):
+        row = self.read()
+        if not row:
+            return {"error":"UNKNOWN_RUN"}
+        steps = self.db.execute("""SELECT tool_name AS tool,outcome,duration_ms AS ms
+            FROM agent.step WHERE run_id=%s ORDER BY sequence_number""",(self.id,)).fetchall()
+        return {"result":{"state":row["state"],"attempt":row["attempt"],"steps":steps}}
 
     def step(self, name, outcome, duration=0):
         self.db.execute("""INSERT INTO agent.step(run_id,sequence_number,tool_name,outcome,duration_ms)
@@ -97,11 +114,15 @@ class Run:
 def dispatch(job, settings, execute):
     with connect() as db:
         run = Run(db, job["runId"])
+        if job["action"] == "trace":
+            return run.trace()
         if job["action"] == "cancel":
             return run.cancel()
         if (report := run.claim(job)) is not None:
             return report
         try:
+            if job.get("selectionId") and not job.get("snapshot"):
+                run.check_selection(job)
             report = {"result":execute(job, settings, run)}
         except ExternalError as exc:
             if str(exc) == "LEASE_LOST":

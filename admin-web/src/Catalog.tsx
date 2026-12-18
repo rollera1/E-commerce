@@ -1,3 +1,4 @@
+import Icon from './Icon'
 import CopyDesk from './CopyDesk'
 import Inbox from './Inbox'
 import Orders from './Orders'
@@ -5,6 +6,7 @@ import {useEffect, useState} from 'react'
 
 const states = {DRAFT:'待审核', APPROVED:'待发布', LIVE:'在售', RETIRED:'已下架'}
 type Item = {id:number, title:string, version:number, state:keyof typeof states, published:number|null}
+type Summary = Item & {origin:string,priceMinor:number,available:number,variants:number}
 type Variant = {sku:string,label:string,priceMinor:number,available:number,onHand:number,stockVersion:number}
 type Detail = Item & {description:string,image:string,variants:Variant[],currency:string}
 type Props = {exit:()=>void,expired:()=>void,error:string}
@@ -12,15 +14,21 @@ type Knowledge = {status:'OFFLINE'|'READY'|'PENDING',note:string,revision:number
 
 export default function Catalog({exit,expired,error}:Props) {
   const [copy,showCopy] = useState(false)
+  const [editing,edit]=useState(false)
+  const [query,search]=useState('')
+  const [filter,apply]=useState({q:'',state:'CURRENT',sort:'new'})
+  const [total,setTotal]=useState(0)
+  const [checked,check]=useState<number[]>([])
+  const [menu,expand]=useState(false)
   const [inbox,showInbox] = useState(false)
   const [orders,toggle] = useState(false)
-  const [rows,setRows] = useState<Item[]>([])
+  const [rows,setRows] = useState<Summary[]>([])
   const [page,setPage] = useState(0)
   const [currency,setCurrency] = useState('')
   const [detail,setDetail] = useState<Detail>()
   const [knowledge,setKnowledge]=useState<Knowledge>()
   useEffect(()=>setKnowledge(undefined),[detail?.id,detail?.version,detail?.state])
-  const [busy,setBusy] = useState(false)
+  const [busy,setBusy] = useState(true)
   const [message,setMessage] = useState('')
   const [draftId,setDraftId] = useState(() => crypto.randomUUID())
   const [count,setCount] = useState(1)
@@ -44,13 +52,16 @@ export default function Catalog({exit,expired,error}:Props) {
     finally { setBusy(false) }
   }
 
-  async function load(next:number, id?:number) {
-    const result = await request('?page='+next)
+  async function load(next:number, id?:number, options=filter) {
+    const result = await request('?page='+next+'&'+new URLSearchParams(options))
+    apply(options)
+    check([])
+    setTotal(result.total??result.items.length)
     setRows(result.items)
     setCurrency(result.currency)
     setPage(next)
-    const selected = id ?? result.items[0]?.id
-    setDetail(selected ? await request('/'+selected) : undefined)
+    setDetail(id ? await request('/'+id) : undefined)
+    edit(false)
   }
 
   useEffect(()=>{void run(()=>load(0))},[])
@@ -82,24 +93,87 @@ export default function Catalog({exit,expired,error}:Props) {
     })
   }
 
-  const live = rows.find(r=>r.id===detail?.id)?.published
-  if(inbox) return <Inbox close={()=>showInbox(false)} expired={expired}/>
-  return <main>
-    <header><h1>{copy?'选品与文案':orders?'订单管理':'商品管理'}</h1><button className="plain" onClick={()=>{toggle(false);showCopy(!copy)}}>{copy?'返回商品':'选品与文案'}</button><button className="plain" onClick={()=>{showCopy(false);toggle(!orders)}}>{orders?'商品管理':'订单管理'}</button><button className="plain" onClick={exit}>退出登录</button></header>
-    <button className="plain" onClick={()=>showInbox(true)}>客服会话</button>
-    <p role="status">{message || error || (busy?'正在同步…':'')}</p>
-    {copy ? <CopyDesk expired={expired} created={id=>{showCopy(false);void run(()=>load(0,id))}}/> : orders ? <Orders expired={expired}/> : <fieldset disabled={busy} className="desk">
-      <aside>
-        <button onClick={()=>{setDetail(undefined);setDraftId(crypto.randomUUID());setCount(1);setMessage('')}}>＋ 新建商品</button>
-        {rows.map(row=><button className="row" aria-pressed={row.id===detail?.id} key={row.id}
-          onClick={()=>run(async()=>setDetail(await request('/'+row.id)))}>
-          <b>{row.title}</b><small>{states[row.state]}　版本 {row.version}</small>
-        </button>)}
-        <nav><button className="plain" disabled={!page} onClick={()=>run(()=>load(page-1))}>上一页</button>
-          <button className="plain" onClick={()=>run(()=>load(page,detail?.id))}>刷新</button>
-          <button className="plain" disabled={rows.length<20} onClick={()=>run(()=>load(page+1))}>下一页</button></nav>
-      </aside>
-      <section>
+  const live = detail?.published??rows.find(r=>r.id===detail?.id)?.published
+  const current=inbox?'inbox':copy?'copy':orders?'orders':'product'
+  const pages={product:'商品管理',orders:'订单管理',copy:'选品与文案',inbox:'客服会话'} as const
+  function navigate(key:string) {
+    expand(false);showCopy(key==='copy');toggle(key==='orders');showInbox(key==='inbox')
+    if(key==='product'&&current==='product') {setDetail(undefined);edit(false)}
+    setMessage('')
+  }
+  function exportRows() {
+    const csv=rows.filter(item=>!checked.length||checked.includes(item.id)).map(item=>
+      [item.title,states[item.state],item.available,(item.priceMinor/100).toFixed(2),item.version]
+      .map(v=>'"'+String(v).replace(/^[=+@\s-]/,"'$&").replaceAll('"','""')+'"').join(','))
+    const link=document.createElement('a')
+    link.href=URL.createObjectURL(new Blob(['\ufeff商品,状态,可售库存,美元售价,版本\n'+csv.join('\n')],{type:'text/csv'}))
+    link.download='商品清单.csv';link.click();URL.revokeObjectURL(link.href)
+  }
+  const listing=current==='product'&&!detail&&!editing
+  const back=()=>{navigate('product');setDetail(undefined);edit(false)}
+  return <main className="workspace">
+    <header className="topbar">
+      <button className="mobile" aria-label="导航菜单" aria-expanded={menu} onClick={()=>expand(!menu)}><Icon name="menu"/></button>
+      <div className="brand"><i aria-hidden="true"/>Field Supply</div>
+      <form className="search" onSubmit={e=>{
+        e.preventDefault();if(busy)return;back();void run(()=>load(0,undefined,{...filter,state:'ALL',q:query.trim()}))
+      }}><Icon name="search"/><input aria-label="搜索商品" placeholder="搜索商品名称或 SKU" value={query} maxLength={100}
+        onChange={e=>search(e.target.value)}/><button disabled={busy} aria-label="搜索"><Icon name="arrow"/></button></form>
+      <div className="identity"><span>商</span>商家工作台</div>
+      <button aria-label="退出登录" title="退出登录" onClick={exit}><Icon name="exit"/></button>
+    </header>
+    <nav className={'rail'+(menu?' open':'')} aria-label="主导航">
+      {(Object.keys(pages) as (keyof typeof pages)[]).map(key=><button key={key} aria-current={current===key?'page':undefined}
+        onClick={()=>navigate(key)}><Icon name={key}/>{pages[key]}</button>)}
+      <small>销售渠道</small><a href="/shop/index.html" target="_blank" rel="noreferrer"><Icon name="shop"/>在线商店<Icon name="external"/></a>
+    </nav>
+    <div className="content">
+      <div className="pageTitle">
+        <h1><Icon name={current}/>{listing?'商品':copy?'智能选品':orders?'订单':inbox?'客服中心':editing?'新建商品':'商品详情'}</h1>
+        {listing?<div className="actions">
+          <button className="sub" onClick={exportRows} disabled={!rows.length}><Icon name="download"/>{checked.length?'导出所选':'导出本页'}</button>
+          <button disabled={busy||!currency} onClick={()=>{edit(true);setDraftId(crypto.randomUUID());setCount(1);setMessage('')}}>＋ 新建商品</button>
+        </div>:!inbox&&<button className="plain" onClick={back}>返回商品</button>}
+      </div>
+      <p role="status">{message || error || (busy?'正在同步…':'')}</p>
+      {inbox?<Inbox close={()=>showInbox(false)} expired={expired}/>:
+       copy?<CopyDesk expired={expired} created={id=>{showCopy(false);void run(()=>load(0,id))}}/>:
+       orders?<Orders expired={expired}/>:<fieldset disabled={busy} className="catalog">
+      {listing?<div className="sheet">
+        <div className="tools">
+          <div className="tabs">{Object.entries({CURRENT:'店铺商品',ALL:'全部',...states,TEST:'测试样例'}).map(([key,label])=>
+            <button key={key} aria-pressed={filter.state===key} onClick={()=>run(()=>load(0,undefined,{...filter,state:key}))}>{label}</button>)}</div>
+          <div className="actions"><select aria-label="排序" value={filter.sort} onChange={e=>run(()=>load(0,undefined,{...filter,sort:e.target.value}))}>
+            <option value="new">最新添加</option><option value="stock">库存从低到高</option><option value="price">售价从低到高</option>
+          </select><button className="plain" title="刷新" aria-label="刷新" onClick={()=>run(()=>load(page))}><Icon name="refresh"/></button></div>
+        </div>
+        {filter.q&&<button className="sub chip" onClick={()=>{search('');void run(()=>load(0,undefined,{...filter,q:''}))}}>搜索「{filter.q}」 ×</button>}
+        <table><thead><tr><th><input type="checkbox" aria-label="全选本页" checked={!!rows.length&&checked.length===rows.length}
+          onChange={e=>check(e.target.checked?rows.map(r=>r.id):[])}/></th>
+          <th>商品</th><th>状态</th><th>库存</th><th>售价（美元）</th><th>来源</th></tr></thead>
+          <tbody>{rows.map(row=>{
+            const name=/^[A-F0-9]{16}$/.test(row.title)?'测试商品 #'+row.id:row.title.replace(/^(Arc Desk Lamp|Lamp) [A-F0-9]{12,16}( v2)?$/, '$1 · 测试 #'+row.id)
+            return <tr key={row.id} className={checked.includes(row.id)?'checked':''}>
+              <td><input type="checkbox" aria-label={'选择 '+name} checked={checked.includes(row.id)}
+                onChange={e=>check(e.target.checked?[...checked,row.id]:checked.filter(i=>i!==row.id))}/></td>
+              <td><button className="product" title={row.title} onClick={()=>run(async()=>setDetail(await request('/'+row.id)))}>
+                <i className="thumb"><Icon name="product"/><img loading="lazy" alt=""
+                  onLoad={e=>{if(e.currentTarget.naturalWidth>1)e.currentTarget.style.opacity='1'}}
+                  key={row.version} src={'/api/admin/products/'+row.id+'/image?version='+row.version}/></i>
+                <span>{name}</span></button></td>
+              <td><span className={'badge '+row.state}>{states[row.state]}</span></td>
+              <td>{row.available} 件可售<small>{row.variants} 个规格</small></td>
+              <td>${(row.priceMinor/100).toFixed(2)}{row.variants>1?' 起':''}</td>
+              <td>{row.origin==='agent'?'智能选品':row.origin==='demo'?'演示商品':'手动添加'}</td>
+            </tr>
+          })}</tbody></table>
+        {!rows.length&&!busy&&<p className="empty">没有符合条件的商品，请更换筛选条件。</p>}
+        <footer><small>共 {total} 件商品{checked.length?' · 已选 '+checked.length+' 件':''}</small>
+        <div className="actions"><button className="plain" disabled={!page} onClick={()=>run(()=>load(page-1))}>上一页</button>
+          <span>{page+1} / {Math.max(1,Math.ceil(total/20))}</span>
+          <button className="plain" disabled={(page+1)*20>=total} onClick={()=>run(()=>load(page+1))}>下一页</button></div></footer>
+      </div>:<section>
+      {detail&&<button className="plain" onClick={()=>run(()=>load(page,detail.id))}>刷新</button>}
         {detail ? <>
           <div className="summary"><img src={'data:image/png;base64,'+detail.image} alt={detail.title}/>
             <div><strong>{states[detail.state]}　版本 {detail.version}</strong><h2>{detail.title}</h2>
@@ -162,7 +236,8 @@ export default function Catalog({exit,expired,error}:Props) {
           {count>1 && <button type="button" className="plain" onClick={()=>setCount(count-1)}>移除末行</button>}
           <footer>{currency ? <button>保存草稿</button> : '请先配置店铺币种'}</footer>
         </form>}
-      </section>
+      </section>}
     </fieldset>}
+    </div>
   </main>
 }

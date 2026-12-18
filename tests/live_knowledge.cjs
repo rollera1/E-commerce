@@ -1,3 +1,4 @@
+const {adminClick}=require('./admin_controls.cjs')
 const {chromium}=require('playwright')
 const assert=require('node:assert/strict')
 const {randomBytes}=require('node:crypto')
@@ -10,13 +11,13 @@ const headers={Origin:base,'X-Shop-Request':'1'}
   try {
     const page=await browser.newPage({viewport:{width:390,height:850}})
     const buyer=await browser.newPage()
-    const click=name=>page.getByRole('button',{name,exact:true}).click()
+    const click=name=>adminClick(page,name)
     const wait=text=>page.getByText(text,{exact:true}).waitFor()
     assert.equal((await (await page.request.get(base+'/api/health')).json()).mode,'test')
     await page.goto(base)
     await page.locator('[name=password]').fill(password)
     await click('登录')
-    await wait('商品管理')
+    await page.getByRole('heading',{name:'商品',exact:true}).waitFor()
     const key=randomBytes(8).toString('hex').toUpperCase()
     const note='USB power only.'
     let route
@@ -31,8 +32,9 @@ const headers={Origin:base,'X-Shop-Request':'1'}
       const id=(await response.json()).id
       route=catalog+'/'+id+'/knowledge'
       assert.equal((await buyer.request.get(route)).status(),401)
-      await click('刷新')
-      await page.locator('aside button').filter({hasText:title}).click()
+      if(version===2) await click('返回商品')
+      await click('全部')
+      await page.locator('button.product[title="'+title+'"]').click()
       await click('审核通过')
       await click('确认发布')
       await wait('下架在售版本 '+version)
@@ -96,7 +98,7 @@ const headers={Origin:base,'X-Shop-Request':'1'}
     const sample={id:require('node:crypto').randomUUID(),text:message}
     assert.equal((await page.request.post(admin+'/reply',{headers,data:sample})).status(),409)
     await click('客服会话')
-    await page.getByRole('button',{name:new RegExp(waiting.id.slice(0,8))}).click()
+    await page.locator('[data-thread="'+waiting.id+'"]').click()
     await page.getByText(/Is it waterproof/).waitFor()
     await click('接管会话')
     await page.getByLabel('英文回复').fill(message)

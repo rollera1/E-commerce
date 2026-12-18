@@ -1,3 +1,4 @@
+const {adminClick}=require('./admin_controls.cjs')
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const path = require('node:path')
@@ -50,11 +51,12 @@ async function check(browser,width) {
     if (target.endsWith('/withdraw')) {product.state='RETIRED';product.published=null}
     return route.fulfill({json:product})
   })
-  const button = name => page.getByRole('button',{name,exact:true}).click()
+  const button = name => adminClick(page,name)
   const fits = async () => assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
   await page.goto('http://127.0.0.1:18120/')
   await page.locator('[name=password]').fill('synthetic-test-only')
   await button('登录')
+  await button('＋ 新建商品')
   await page.getByText('保存草稿').waitFor()
   await fits()
   for (const [name,value] of Object.entries({title:'便携阅读灯',description:'合成测试商品',sku0:'LAMP-1',label0:'白色',price0:'9.95',stock0:'4'})) {
