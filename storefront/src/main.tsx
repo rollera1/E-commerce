@@ -1,3 +1,4 @@
+import Studio from './Studio'
 import React, {useEffect, useState} from 'react'
 import Support, {OrderHelp} from './Support'
 import {createRoot} from 'react-dom/client'
@@ -65,10 +66,11 @@ function Store() {
 
   async function browse(term='',index=0) {
     if(location.pathname.startsWith('/shop/products/')) {
-      location.assign('/shop/index.html')
+      location.assign('/shop/index.html'+(term?'?q='+encodeURIComponent(term):''))
       return
     }
     setItems(await api(products+'?q='+encodeURIComponent(term)+'&page='+index))
+    history.replaceState(null,'',location.pathname+(term?'?q='+encodeURIComponent(term):''))
     setQuery(term)
     setPage(index)
     setPanel('shop')
@@ -85,7 +87,7 @@ function Store() {
     if(match) {
       setDetail(await api(products+'/'+match[1]))
       setPanel('detail')
-    } else await browse()
+    } else await browse(new URLSearchParams(location.search).get('q')?.slice(0,100))
     const status = await fetch(session+'/current',{cache:'no-store'})
     if (status.ok) await restore()
   })},[])
@@ -135,24 +137,41 @@ function Store() {
     void run(()=>work(data))
   }
 
+  const [guide,setGuide]=useState(false)
+  const home=panel==='shop'&&!query&&page===0&&items.length>0
+  useEffect(()=>{window.scrollTo(0,0)},[panel,query,page])
   const signup = panel==='register'
-  return <fieldset disabled={busy}>
-    <header><button className="brand" onClick={()=>open('shop')}><i aria-hidden="true"/>Field Supply</button>
-      <nav><button onClick={()=>open('shop')}>Shop</button>
-        <button onClick={()=>open('addresses')}>{account?'Account':'Sign in'}</button>
-        {account&&<button onClick={()=>run(showOrders)}>Orders</button>}
-        <button className="solid" onClick={()=>open('cart')}>Bag ({cart.items.reduce((s,l)=>s+l.quantity,0)})</button>
-      </nav></header>
-    <main>
-      <div role="status">{notice || (busy?'Loading…':'')}</div>
-      {panel==='shop' && <>
-        <div className="heading"><h1>{query?'Search results':'Everyday goods'}</h1>
-          <form className="search" onSubmit={submit(async data=>browse(String(data.get('q')).trim()))}>
+  return <fieldset disabled={busy} className={home?'home':''}>
+    <div className="banner">U.S. storefront &nbsp; · &nbsp; Demo checkout only</div>
+    <header>
+          <form key={query} className="search" onSubmit={submit(async data=>browse(String(data.get('q')).trim()))}>
             <input name="q" aria-label="Search products" placeholder="Search products" maxLength={100} defaultValue={query}/>
             <button>Search</button>
-          </form></div>
+          </form>
+      <button className="brand" onClick={()=>{open('shop');window.scrollTo(0,0)}}>Field Supply</button>
+      <nav aria-label="Account and bag">
+        <button onClick={()=>open('addresses')}><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 22v-2a8 7 0 0 1 16 0v2"/></svg>{account?'Account':'Sign in'}</button>
+        {account&&<button onClick={()=>run(showOrders)}>Orders</button>}
+        <button onClick={()=>open('cart')}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16l1 15H3L4 7ZM8 9V6a4 4 0 0 1 8 0v3"/></svg>Bag ({cart.items.reduce((s,l)=>s+l.quantity,0)})</button>
+      </nav>
+    </header>
+    <nav className="categories" aria-label="Browse">
+      <button onClick={()=>home?document.getElementById('collection')?.scrollIntoView():open('shop')}>Shop</button>
+      <button onClick={()=>run(()=>browse('Lamp'))}>Lighting</button>
+      <button onClick={()=>run(()=>browse('Desk Lamp'))}>Desk lamps</button>
+      <button onClick={()=>run(()=>browse('USB'))}>USB powered</button>
+      <button aria-expanded={guide} onClick={()=>setGuide(!guide)}>Buying guide</button>
+    </nav>
+    {guide&&<aside><h2>Choosing a desk lamp</h2><p>Check the power source and available options on the product page. For a softer evening light, look for a warm setting.</p><p>Shopping in the United States? Prices are in USD. Review shipping costs before placing a test order. No payment or delivery takes place.</p><button onClick={()=>setGuide(false)}>Close guide</button></aside>}
+    <main className={panel}>
+      {home&&<Studio/>}
+      <div role="status">{notice || (busy?'Loading…':'')}</div>
+      {panel==='shop' && <>
+        <div className="heading" id="collection"><h2>{query?'Search results':'The collection'}</h2>
+          {query&&<button onClick={()=>open('shop')}>Clear search</button>}
+        </div>
         <div className="grid">{items.map(p=><a className="tile" key={p.id} href={'/shop/products/'+p.id}>
-          <img loading="lazy" src={products+'/'+p.id+'/image'} alt=""/><b>{p.title}</b><span>From {usd(p.priceMinor)}</span></a>)}</div>
+          <img loading="lazy" src={products+'/'+p.id+'/image'} alt=""/><div><b>{p.title}</b><span>From {usd(p.priceMinor)}</span><em>View product ↗</em></div></a>)}</div>
         {!busy&&!items.length&&<p className="empty">{query?'No matches. Try another search.':'No products available right now.'}</p>}
         <nav>{page>0&&<button onClick={()=>run(()=>browse(query,page-1))}>Previous</button>}
           {items.length===20&&<button onClick={()=>run(()=>browse(query,page+1))}>Next</button>}</nav>
@@ -224,7 +243,7 @@ function Store() {
             <button className="solid">Save address</button>
             {editing&&<button type="button" onClick={()=>edit(undefined)}>Cancel</button>}
           </form></article></>}
-    </main><footer>United States · USD</footer>
+    </main><footer><b>Field Supply</b><span>United States · USD</span></footer>
   </fieldset>
 }
 createRoot(document.getElementById('root')!).render(<Store/>)
