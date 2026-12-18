@@ -9,7 +9,9 @@ const base = 'http://127.0.0.1:18120'
   assert.ok(password)
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH})
   try {
-    const page=await browser.newPage({viewport:{width:390,height:850}})
+    const replay=process.argv[3]==='--replay'
+    const page=await browser.newPage({viewport:{width:replay?1366:390,height:850}})
+    page.setDefaultTimeout(60000)
     assert.equal((await (await page.request.get(base+'/api/health')).json()).mode,'test')
     const endpoint=base+'/api/admin/copy/search'
     const denied=await page.request.post(endpoint,{headers:{Origin:base,'X-Shop-Request':'1'},
@@ -20,12 +22,12 @@ const base = 'http://127.0.0.1:18120'
     await page.getByRole('button',{name:'登录'}).click()
     await adminClick(page,'选品与文案')
     const api=base+'/api/admin/copy'
-    if(['--publish','--withdraw','--inspect','--journey'].includes(process.argv[3])) {
+    if(['--publish','--withdraw','--inspect','--journey','--replay'].includes(process.argv[3])) {
       const id=Number(process.argv[4])
       assert.ok(Number.isSafeInteger(id)&&id>0)
       const product=await (await page.request.get(base+'/api/admin/products/'+id)).json()
       const jobs=await (await page.request.get(api)).json()
-      const job=jobs.find(j=>j.state==='APPROVED'&&j.live&&j.parent)
+      const job=jobs.find(j=>j.state==='APPROVED'&&j.live&&j.parent&&j.title===product.title)
       const approved=await (await page.request.get(api+'/'+job.id)).json()
       const copy=approved.report.result.content
       assert.equal(product.title,copy.title)
@@ -35,8 +37,33 @@ const base = 'http://127.0.0.1:18120'
         for(const url of [link,image]) assert.equal((await page.request.get(url)).status(),404)
       }
       const click=name=>adminClick(page,name)
+      if(replay){
+        assert.ok(approved.selectionId)
+        assert.equal(product.state,'RETIRED')
+        assert.ok(product.variants.some(v=>v.available>0))
+        await page.locator('[data-task="'+job.id+'"]').click()
+        await page.locator('details summary').click()
+        await click('查看选品步骤')
+        await page.getByText(/选品 · 已保存/).waitFor()
+        await click('查看文案步骤')
+        await page.getByText(/生成文案 · 已保存/).waitFor()
+        console.log('saved selection and copy PASS')
+      }
       await click('返回商品')
+      await page.getByLabel('搜索商品',{exact:true}).fill(product.title)
+      await click('搜索')
       await page.locator('button.product').filter({hasText:product.title}).click()
+      if(replay){
+        await hidden()
+        const post=async (action,version)=>page.request.post(base+'/api/admin/products/'+id+'/'+action,
+          {headers:{Origin:base,'X-Shop-Request':'1'},data:{version}})
+        assert.equal((await post('publish',product.version)).status(),409)
+        assert.equal((await post('reapprove',product.version-1)).status(),409)
+        await click('重新审核通过')
+        await page.getByRole('button',{name:'确认发布'}).waitFor()
+        await hidden()
+        await click('确认发布')
+      }
       if(process.argv[3]==='--publish') {
         assert.equal(product.state,'DRAFT')
         await hidden()
@@ -47,6 +74,8 @@ const base = 'http://127.0.0.1:18120'
       await page.getByText(withdraw,{exact:true}).waitFor()
       const buyer=await browser.newPage({viewport:{width:390,height:850}})
       await buyer.goto(base+'/shop/index.html')
+      await buyer.locator('[name=q]').fill(product.title)
+      await buyer.getByRole('button',{name:'Search',exact:true}).click()
       await buyer.locator('a.tile[href="/shop/products/'+id+'"]').click()
       await buyer.waitForURL(link)
       const response=await buyer.reload()
@@ -57,7 +86,7 @@ const base = 'http://127.0.0.1:18120'
       await buyer.getByRole('heading',{name:product.title}).waitFor()
       assert.ok(await buyer.locator('article img').evaluate(async i=>{await i.decode();return i.naturalWidth>0}))
       assert.equal((await (await buyer.request.get(image)).body()).toString('base64'),product.image)
-      if(process.argv[3]==='--journey') {
+      if(replay||process.argv[3]==='--journey') {
         await click('同步并查看知识')
         await page.getByText('已同步版本 '+product.version+' · '+product.title,{exact:true}).waitFor()
         const buy=name=>buyer.getByRole('button',{name,exact:true}).click()
@@ -104,7 +133,7 @@ const base = 'http://127.0.0.1:18120'
         await click('商品管理')
         console.log('order PASS',order)
       }
-      if(['--withdraw','--journey'].includes(process.argv[3])) {
+      if(replay||['--withdraw','--journey'].includes(process.argv[3])) {
         await click(withdraw)
         await page.locator('strong').filter({hasText:'已下架'}).waitFor()
         await hidden()

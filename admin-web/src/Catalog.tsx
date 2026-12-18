@@ -200,6 +200,7 @@ export default function Catalog({exit,expired,error}:Props) {
           </form>)}
           <footer>
             {detail.state==='DRAFT' && <button onClick={()=>change('approve',detail.version)}>审核通过</button>}
+            {detail.state==='RETIRED'&&!live&&<button onClick={()=>change('reapprove',detail.version)}>重新审核通过</button>}
             {detail.state==='APPROVED' && <button onClick={()=>change('publish',detail.version)}>确认发布</button>}
             {live && <button className="plain" onClick={()=>change('withdraw',live)}>下架在售版本 {live}</button>}
           </footer>

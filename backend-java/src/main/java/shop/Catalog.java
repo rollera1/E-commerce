@@ -74,17 +74,18 @@ class Catalog {
         return new Version(id, version);
     }
 
-    @PostMapping("/api/admin/products/{id}/{action:approve|publish|withdraw}")
+    @PostMapping("/api/admin/products/{id}/{action:approve|reapprove|publish|withdraw}")
     Version transition(@PathVariable long id, @PathVariable String action, @RequestBody Change change) {
         var product = lock(id);
         int version = change.version();
         var live = (Integer) product.get("published");
         String state = state(id, version);
         switch (action) {
-            case "approve" -> {
+            case "approve", "reapprove" -> {
                 check(product.get("latest").equals(version));
                 if (state.equals("APPROVED")) return new Version(id, version);
-                check(state.equals("DRAFT"));
+                if (action.equals("reapprove")) check(live == null && state.equals("RETIRED"));
+                else check(state.equals("DRAFT"));
                 setState(id, version, "APPROVED");
             }
             case "publish" -> {
