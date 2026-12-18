@@ -146,7 +146,10 @@ def main():
     started = time.monotonic()
     try:
         job = json.loads(sys.stdin.buffer.read(65536))
-        if job["action"] == "answer":
+        if job["action"] == "inventory":
+            from cj_stock import read_stock
+            result = {"result": read_stock(Supplier(config()), job)}
+        elif job["action"] == "answer":
             from support import answer
             result = {"result":answer(job)}
         elif job["action"] in {"sync","note","knowledge"}:

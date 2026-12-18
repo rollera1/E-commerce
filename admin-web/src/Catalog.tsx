@@ -7,7 +7,7 @@ import {useEffect, useState} from 'react'
 const states = {DRAFT:'待审核', APPROVED:'待发布', LIVE:'在售', RETIRED:'已下架'}
 type Item = {id:number, title:string, version:number, state:keyof typeof states, published:number|null}
 type Summary = Item & {origin:string,priceMinor:number,available:number,variants:number}
-type Variant = {sku:string,label:string,priceMinor:number,available:number,onHand:number,stockVersion:number}
+type Variant = {origin?:string,supply?:string,warehouseQty?:number,factoryQty?:number,syncError?:string,syncedAt?:string,sku:string,label:string,priceMinor:number,available:number,onHand:number,stockVersion:number}
 type Detail = Item & {description:string,image:string,variants:Variant[],currency:string}
 type Props = {exit:()=>void,expired:()=>void,error:string}
 type Knowledge = {status:'OFFLINE'|'READY'|'PENDING',note:string,revision:number,version?:number,title?:string}
@@ -164,7 +164,7 @@ export default function Catalog({exit,expired,error}:Props) {
               <td><span className={'badge '+row.state}>{states[row.state]}</span></td>
               <td>{row.available} 件可售<small>{row.variants} 个规格</small></td>
               <td>${(row.priceMinor/100).toFixed(2)}{row.variants>1?' 起':''}</td>
-              <td>{row.origin==='agent'?'智能选品':row.origin==='demo'?'演示商品':'手动添加'}</td>
+              <td>{row.origin==='cj'?'CJ 货源':row.origin==='agent'?'智能选品':row.origin==='demo'?'演示商品':'手动添加'}</td>
             </tr>
           })}</tbody></table>
         {!rows.length&&!busy&&<p className="empty">没有符合条件的商品，请更换筛选条件。</p>}
@@ -190,8 +190,13 @@ export default function Catalog({exit,expired,error}:Props) {
             }}>
             <div><b>{v.label}</b><small>{v.sku}</small></div>
             <div>{detail.currency} {(v.priceMinor/100).toFixed(2)}<small>可售 {v.available}</small></div>
-            <label>在库<input required name="onHand" type="number" min="0" max="2147483647" defaultValue={v.onHand}/></label>
-            <button className="plain">更新库存</button>
+            {v.supply?<div className="cj-stock">
+              <b>{v.origin==='US'?'美国':'中国'} · {v.supply==='FACTORY'?'工厂库存':'CJ 仓现货'}</b>
+              <small>CJ 仓 {v.warehouseQty??'—'} · 工厂 {v.factoryQty??'—'} · 本店在库 {v.onHand}</small>
+              <small>{v.syncedAt?'上次同步 '+new Date(v.syncedAt).toLocaleString('zh-CN'):'等待首次同步'}</small>
+              {v.syncError&&<small role="alert">同步异常，保留原值 · {v.syncError}</small>}
+            </div>:<><label>在库<input required name="onHand" type="number" min="0" max="2147483647" defaultValue={v.onHand}/></label>
+            <button className="plain">更新库存</button></>}
           </form>)}
           <footer>
             {detail.state==='DRAFT' && <button onClick={()=>change('approve',detail.version)}>审核通过</button>}

@@ -43,6 +43,12 @@ class CopyJobs {
                 "SHOP_PROVIDER_FILE","EC2_MODE","EC2_WORKER_PASSWORD").contains(key.toUpperCase(java.util.Locale.ROOT)));
         if (!List.of("search","copy").contains(input.get("action")))
             builder.environment().remove("SHOP_PROVIDER_FILE");
+        if ("inventory".equals(input.get("action"))) {
+            builder.environment().remove("EC2_WORKER_PASSWORD");
+            String file = System.getenv("EC2_STOCK_PROVIDER");
+            if (file == null) return error("CJ_DISABLED");
+            builder.environment().put("SHOP_PROVIDER_FILE", file);
+        }
         builder.redirectError(ProcessBuilder.Redirect.DISCARD);
         Process worker = null;
         try {

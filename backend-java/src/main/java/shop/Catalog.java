@@ -116,7 +116,7 @@ class Catalog {
         if (adjustment.onHand() == null) throw new ResponseStatusException(BAD_REQUEST);
         check(db.update("""
                 UPDATE inventory SET on_hand=?,stock_version=stock_version+1
-                WHERE sku=? AND product_id=? AND stock_version=? AND reserved<=?
+                WHERE sku=? AND product_id=? AND stock_version=? AND reserved<=? AND NOT EXISTS (SELECT 1 FROM cj_inventory c WHERE c.sku=inventory.sku)
                 """, adjustment.onHand(), sku, id, adjustment.stockVersion(), adjustment.onHand()) == 1);
         db.update("INSERT INTO catalog_event(product_id,version,action,sku,quantity) VALUES (?,?,'STOCK',?,?)",
                 id, product.get("latest"), sku, adjustment.onHand());
@@ -178,7 +178,7 @@ class Catalog {
         Object[] args={state,state,state,state,q.strip(),q.strip()};
         var items=db.queryForList("""
                 SELECT p.id,p.published,r.version,r.title,r.state,
-                  CASE WHEN p.source_key LIKE 'agent:%' THEN 'agent'
+                  CASE WHEN p.source_key LIKE 'cj:%' THEN 'cj' WHEN p.source_key LIKE 'agent:%' THEN 'agent'
                        WHEN p.source_key LIKE 'demo:%' THEN 'demo' ELSE 'manual' END AS origin,
                   (SELECT MIN(v.price_minor) FROM product_variant v
                    WHERE v.product_id=p.id AND v.version=r.version) AS priceMinor,
@@ -207,9 +207,11 @@ class Catalog {
                 SELECT p.id,p.currency,r.version,r.title,r.description,r.image,r.state FROM product p
                 JOIN product_revision r ON p.id=r.product_id WHERE p.id=? AND r.version=?
                 """, id, version);
-        String fields = admin ? ",i.stock_version AS stockVersion,i.on_hand AS onHand,i.reserved" : "";
+        String fields = admin ? ",i.stock_version AS stockVersion,i.on_hand AS onHand,i.reserved,c.origin,c.supply,c.warehouse_qty AS warehouseQty,c.factory_qty AS factoryQty,c.last_error AS syncError,c.synced_at AS syncedAt" : "";
         result.put("variants", db.queryForList("SELECT v.sku,v.label,v.price_minor AS priceMinor,i.on_hand-i.reserved AS available"
-                + fields + " FROM product_variant v JOIN inventory i ON i.sku=v.sku WHERE v.product_id=? AND v.version=? ORDER BY v.sku",
+                + fields + " FROM product_variant v JOIN inventory i ON i.sku=v.sku"
+                + (admin ? " LEFT JOIN cj_inventory c ON c.sku=i.sku" : "")
+                + " WHERE v.product_id=? AND v.version=? ORDER BY v.sku",
                 id, version));
         return result;
     }

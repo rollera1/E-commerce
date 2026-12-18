@@ -106,6 +106,13 @@ try {
         $value=[Environment]::GetEnvironmentVariable($key)
         if ($value) {$info.Environment[$key]=$value}
     }
+    if ($Mode -eq 'test') {
+        $stockFile=$env:SHOP_PROVIDER_FILE
+        if (!$stockFile) {$stockFile=Join-Path (Split-Path $root) 'E-commerce_Agent/项目/.env'}
+        if (Test-Path -LiteralPath $stockFile -PathType Leaf) {
+            $info.Environment['EC2_STOCK_PROVIDER']=(Resolve-Path -LiteralPath $stockFile).Path
+        }
+    }
     $info.Environment['EC2_MODE']=$Mode
     $info.Environment['EC2_WORKER_PASSWORD']=$workerPassword
     $info.Environment['EC2_AGENT_SCRIPT']=Join-Path $root 'ai-python/agent.py'
