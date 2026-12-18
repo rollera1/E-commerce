@@ -20,7 +20,7 @@ const base='http://127.0.0.1:18120'
       await page.locator('[name=password]').fill(pass)
       await click('登录')
       const row=page.locator('button.product').filter({hasText:'White USB Desk Lamp - Demo'})
-      await row.waitFor()
+      await page.locator('button.product').first().waitFor()
       await page.locator('.product img').first().evaluate(i=>i.decode())
       await capture('catalog')
       await click('测试样例')

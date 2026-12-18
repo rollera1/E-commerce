@@ -157,12 +157,14 @@ function Store() {
     </header>
     <nav className="categories" aria-label="Browse">
       <button onClick={()=>home?document.getElementById('collection')?.scrollIntoView():open('shop')}>Shop</button>
-      <button onClick={()=>run(()=>browse('Lamp'))}>Lighting</button>
+      <button onClick={()=>run(()=>browse('Desk'))}>Desk essentials</button>
+      <button onClick={()=>run(()=>browse('Cable'))}>Cable storage</button>
+      <button onClick={()=>run(()=>browse('Pen'))}>Pen holders & cases</button>
       <button onClick={()=>run(()=>browse('Desk Lamp'))}>Desk lamps</button>
-      <button onClick={()=>run(()=>browse('USB'))}>USB powered</button>
+
       <button aria-expanded={guide} onClick={()=>setGuide(!guide)}>Buying guide</button>
     </nav>
-    {guide&&<aside><h2>Choosing a desk lamp</h2><p>Check the power source and available options on the product page. For a softer evening light, look for a warm setting.</p><p>Shopping in the United States? Prices are in USD. Review shipping costs before placing a test order. No payment or delivery takes place.</p><button onClick={()=>setGuide(false)}>Close guide</button></aside>}
+    {guide&&<aside><h2>Organizing your desk</h2><p>Keep everyday pens within reach, group spare cables in a case and use a riser to free up space under your screen.</p><p>Shopping in the United States? Prices are in USD. Review shipping costs before placing a test order. No payment or delivery takes place.</p><button onClick={()=>setGuide(false)}>Close guide</button></aside>}
     <main className={panel}>
       {home&&<Studio/>}
       <div role="status">{notice || (busy?'Loading…':'')}</div>

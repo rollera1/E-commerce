@@ -56,7 +56,7 @@ export default function Studio(){
       </g>
       <rect width="1440" height="720" filter="url(#grain)" opacity=".095"/>
     </svg>
-    <div className="intro"><h1>A softer glow</h1><p>Explore the light of a desk lamp, from warm to cool.</p><a href="#collection">Shop lighting</a></div>
+    <div className="intro"><h1>A clearer desk</h1><p>Give your pens, cables and papers a place of their own.</p><a href="#collection">Shop the collection</a></div>
     <div className="tones" role="group" aria-label="Preview lighting"><span>Light study · {tones[tone][0]}</span>
       {tones.map(([name,,color],i)=><button key={name} type="button" aria-pressed={i===tone} aria-label={name+' light'} onClick={()=>setTone(i)}><span style={{background:color}}/></button>)}</div>
   </div>

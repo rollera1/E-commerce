@@ -94,24 +94,35 @@ class Supplier:
         code = result.get("code")
         if code != 200 or result.get("result") is False:
             raise ExternalError(f"CJ_{code}" if type(code) is int else "CJ_INVALID")
-        if not isinstance(result.get("data"), dict):
+        if not isinstance(result.get("data"), list if path == "logistic/freightCalculate" else dict):
             raise ExternalError("CJ_DATA")
         return result["data"]
 
     def get(self, path, params):
         if path not in self.routes:
             raise ExternalError("CJ_FORBIDDEN")
+        return self._dispatch(path, params)
+
+    def freight_us(self, vid, origin):
+        """仅试算单件发往美国的物流线路，不创建订单。"""
+        if origin not in ("US", "CN") or not isinstance(vid, str) or not vid.strip():
+            raise ExternalError("CJ_FREIGHT_INPUT")
+        return self._dispatch("logistic/freightCalculate", {}, {
+            "startCountryCode": origin, "endCountryCode": "US",
+            "products": [{"vid": vid, "quantity": 1}]})
+
+    def _dispatch(self, path, params, body=None):
         try:
             with self._lock, self._cache.locked() if self._cache else nullcontext():
                 if self._cache:
                     self._token, self._expires, self._next = self._cache.load()
-                return self._get(path, params)
+                return self._get(path, params, body)
         except TimeoutError:
             raise ExternalError("CJ_BUSY") from None
         except (OSError, ValueError):
             raise ExternalError("CJ_CACHE") from None
 
-    def _get(self, path, params):
+    def _get(self, path, params, body):
         try:
             if time.time() + 60 >= self._expires:
                 token = self._request("authentication/getAccessToken", {}, {"apiKey": self._key})
@@ -126,7 +137,8 @@ class Supplier:
                     self._save()
                 except (KeyError, ValueError, TypeError):
                     raise ExternalError("CJ_TOKEN") from None
-            return self._request(path + "?" + urlencode(params), {"CJ-Access-Token": self._token})
+            url = path if body else path + "?" + urlencode(params)
+            return self._request(url, {"CJ-Access-Token": self._token}, body)
         except ExternalError as exc:
             code = str(exc)
             if code in {"HTTP_401", "CJ_1600014"}:

@@ -1,0 +1,55 @@
+// 测试库需要至少两页商品。只对新建的测试买家执行加购和移除。
+const {chromium}=require('playwright')
+const {randomBytes}=require('node:crypto')
+const assert=require('node:assert/strict')
+const base='http://127.0.0.1:18120'
+;(async()=>{
+  const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH})
+  try{
+    for(const width of [1440,390]){
+      const page=await browser.newPage({viewport:{width,height:940}})
+      const click=name=>page.getByRole('button',{name,exact:true}).click()
+      const errors=[]
+      page.on('pageerror',err=>errors.push(err.message))
+      assert.equal((await (await page.request.get(base+'/api/health')).json()).mode,'test')
+      await page.goto(base+'/shop/index.html')
+      const tiles=page.locator('.tile')
+      await tiles.first().waitFor()
+      const first=await tiles.first().getAttribute('href')
+      assert.equal(await tiles.count(),20)
+      await click('Next')
+      await page.getByRole('button',{name:'Previous'}).waitFor()
+      assert.ok(await tiles.count()>0)
+      assert.notEqual(await tiles.first().getAttribute('href'),first)
+      await click('Previous')
+      await page.locator('.hero').waitFor()
+      for(const category of ['Cable storage','Pen holders & cases','Desk essentials']){
+        await click(category)
+        await page.getByRole('button',{name:'Clear search'}).waitFor()
+        await page.locator('fieldset:not([disabled])').waitFor()
+        assert.ok(await tiles.count()>0)
+      }
+      await tiles.locator('img').evaluateAll(imgs=>Promise.all(imgs.map(img=>{img.loading='eager';return img.decode()})))
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      if(process.argv.includes('--capture'))await page.screenshot({path:'.runtime/collection-'+width+'.png'})
+      const name=await tiles.first().locator('b').innerText()
+      await tiles.first().click()
+      await page.getByRole('heading',{name,exact:true}).waitFor()
+      await page.locator('article img').evaluate(i=>i.decode())
+      await click('Sign in to add')
+      await click('Create an account')
+      for(const key of ['handle','password'])await page.locator('[name='+key+']').fill(randomBytes(12).toString('hex'))
+      await click('Create account')
+      await click('Add to bag')
+      await page.locator('.line').filter({hasText:name}).waitFor()
+      await click('Remove')
+      await page.getByText('Your bag is empty.').waitFor()
+      await click('Account')
+      await click('Sign out')
+      await page.getByRole('heading',{name:'Sign in'}).waitFor()
+      assert.deepEqual(errors,[])
+      console.log(width,'PASS')
+      await page.close()
+    }
+  }finally{await browser.close()}
+})().catch(e=>{console.error(e.message);process.exitCode=1})
