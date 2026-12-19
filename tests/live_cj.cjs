@@ -131,6 +131,7 @@ const base = 'http://127.0.0.1:18120'
         await buy('Confirm receipt')
         await buyer.getByText('COMPLETED',{exact:true}).waitFor()
         await click('商品管理')
+        await page.locator('button.product').filter({hasText:product.title}).click()
         console.log('order PASS',order)
       }
       if(replay||['--withdraw','--journey'].includes(process.argv[3])) {

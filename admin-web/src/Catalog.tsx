@@ -104,7 +104,7 @@ export default function Catalog({exit,expired,error}:Props) {
     chooseStatus(filter)
     window.scrollTo(0,0)
     expand(false);showCopy(key==='copy');toggle(key==='orders');showInbox(key==='inbox')
-    if(key==='product'&&current==='product') {setDetail(undefined);edit(false)}
+    if(key==='product') {setDetail(undefined);edit(false)}
     setMessage('')
   }
   function exportRows() {
@@ -116,7 +116,7 @@ export default function Catalog({exit,expired,error}:Props) {
     link.download='商品清单.csv';link.click();URL.revokeObjectURL(link.href)
   }
   const listing=current==='product'&&!detail&&!editing
-  const back=()=>{navigate('product');setDetail(undefined);edit(false)}
+  const back=()=>navigate('product')
   return <main className="workspace">
     <header className="topbar">
       <button className="mobile" aria-label="导航菜单" aria-expanded={menu} onClick={()=>expand(!menu)}><Icon name="menu"/></button>

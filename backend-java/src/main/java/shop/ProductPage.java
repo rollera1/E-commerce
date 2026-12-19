@@ -5,7 +5,7 @@ import java.nio.charset.StandardCharsets;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.server.ResponseStatusException;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.web.util.HtmlUtils;
 import static org.springframework.http.HttpStatus.NOT_FOUND;
 
@@ -20,7 +20,7 @@ class ProductPage {
     }
 
     @GetMapping(value="/shop/products/{id:[1-9][0-9]*}", produces="text/html;charset=UTF-8")
-    String product(@PathVariable long id) {
+    String product(@PathVariable long id, HttpServletResponse response) {
         var pages = db.query("""
                 SELECT COALESCE(j.report->>'$.result.content.seoTitle',r.title),
                        COALESCE(j.report->>'$.result.content.metaDescription',LEFT(r.description,160))
@@ -29,7 +29,11 @@ class ProductPage {
                     AND j.state='APPROVED'
                 WHERE p.id=? AND r.state='LIVE'
                 """, (rs,n)->render(id,rs.getString(1),rs.getString(2)), id);
-        if (pages.isEmpty()) throw new ResponseStatusException(NOT_FOUND);
+        if (pages.isEmpty()) {
+            response.setStatus(NOT_FOUND.value());
+            return template.replace("<title>", "<meta name=\"robots\" content=\"noindex\"><title>Item unavailable · ")
+                    .replace("<body>", "<body data-unavailable>");
+        }
         return pages.getFirst();
     }
 

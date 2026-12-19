@@ -30,7 +30,7 @@ function Store() {
   const [addresses,setAddresses] = useState<Address[]>([])
   const [items,setItems] = useState<Product[]>([])
   const [detail,setDetail] = useState<Detail>()
-  const [panel,setPanel] = useState('shop')
+  const [panel,setPanel] = useState(document.body.hasAttribute('data-unavailable')?'unavailable':'shop')
   const [page,setPage] = useState(0)
   const [query,setQuery] = useState('')
   const [busy,setBusy] = useState(true)
@@ -87,12 +87,21 @@ function Store() {
     const list=await res.json()
     setMore(res.headers.get('X-Has-Next')==='true')
     setItems(list)
+    const returning=location.hash==='#collection'
     history.replaceState(null,'',url)
+    if(returning)requestAnimationFrame(()=>document.getElementById('collection')?.scrollIntoView())
     setOptions(next)
     setGuide(false)
     setQuery(term)
     setPage(index)
     setPanel('shop')
+  }
+
+  function backToShop() {
+    const source=document.referrer && new URL(document.referrer)
+    if(source && source.origin===location.origin && source.pathname==='/shop/index.html'){
+      location.assign('/shop/index.html'+source.search+'#collection')
+    } else open('shop')
   }
 
   function filter(next:typeof defaults) {
@@ -112,10 +121,10 @@ function Store() {
 
   useEffect(()=>{void run(async()=>{
     const match=location.pathname.match(/^\/shop\/products\/([1-9]\d*)$/)
-    if(match) {
+    if(match && !document.body.hasAttribute('data-unavailable')) {
       setDetail(await api(products+'/'+match[1]))
       setPanel('detail')
-    } else {
+    } else if(!match) {
       const p=new URLSearchParams(location.search)
       const category=p.get('category')||''
       const sort=p.get('sort')||''
@@ -216,6 +225,11 @@ function Store() {
         <nav>{page>0&&<button onClick={()=>run(()=>browse(query,page-1,options))}>Previous</button>}
           {more&&<button onClick={()=>run(()=>browse(query,page+1,options))}>Next</button>}</nav>
       </>}
+      {panel==='unavailable' && <div className="empty">
+        <h1>Item unavailable</h1>
+        <p>This item is no longer available. Browse the collection to find another option.</p>
+        <a className="solid" href="/shop/index.html">Back to shop</a>
+      </div>}
       {panel==='detail' && detail && <article>
         <div className="gallery">
           <img alt={detail.title} src={photo?products+'/'+detail.id+'/image?slot='+photo:'data:image/png;base64,'+detail.image}/>
@@ -223,7 +237,7 @@ function Store() {
             <img src={products+'/'+detail.id+'/image?slot='+slot} alt=""/></button>)}</div>
             <small>Photos may show other colors or accessories. Choose from the options listed.</small></>}
         </div>
-        <div><button className="crumb" onClick={()=>open('shop')}>← Back to shop</button><h1>{detail.title}</h1><p>{detail.description}</p><h2>Choose an option</h2>
+        <div><button className="crumb" onClick={backToShop}>← Back to shop</button><h1>{detail.title}</h1><p>{detail.description}</p><h2>Choose an option</h2>
           {detail.variants.map(v=>{
             const n=cart.items.find(l=>l.sku===v.sku)?.quantity??0
             return <div className="line" key={v.sku}><b><span>{v.label.replace(/ · (Supplier stock|CJ warehouse)$/,'')}</span><small>{v.available>0?v.available+' available':'Out of stock'}</small></b><span>{usd(v.priceMinor)}</span>

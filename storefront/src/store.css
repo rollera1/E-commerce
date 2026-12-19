@@ -159,3 +159,5 @@ footer b{font-size:13px}
 }
 
 .brand{gap:10px}
+
+.unavailable a.solid{display:inline-block;margin-top:14px;text-decoration:none}
