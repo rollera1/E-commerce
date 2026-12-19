@@ -24,11 +24,15 @@ public class Shop {
         var password = System.getenv(test ? "EC2_SHOP_DB_PASSWORD" : "EC2_PREVIEW_DB_PASSWORD");
         if (password == null || password.isBlank()) throw new IllegalStateException("Missing shop database secret");
         var pool = new HikariDataSource();
-        pool.setJdbcUrl("jdbc:mysql://127.0.0.1:13307/" + schema + "?connectTimeout=3000&socketTimeout=8000");
+        int port = test ? Integer.getInteger("shop.test.dbPort",13307) : 13307;
+        if(port<1024 || port>65535)throw new IllegalArgumentException("Invalid local port");
+        pool.setJdbcUrl("jdbc:mysql://127.0.0.1:" + port + "/" + schema + "?connectTimeout=3000&socketTimeout=8000");
         pool.setUsername(test ? "ec2_app" : "ec2_preview");
         pool.setPassword(password);
         pool.setMaximumPoolSize(6);
-        pool.setConnectionTimeout(5000);
+        pool.setConnectionTimeout(15000);
+        pool.setValidationTimeout(3000);
+        pool.setKeepaliveTime(60000);
         return pool;
     }
 }

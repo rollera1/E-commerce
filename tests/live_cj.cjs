@@ -84,7 +84,7 @@ const base = 'http://127.0.0.1:18120'
       assert.equal(await buyer.locator('meta[name=description]').getAttribute('content'),copy.metaDescription)
       assert.equal(await buyer.locator('link[rel=canonical]').getAttribute('href'),'/shop/products/'+id)
       await buyer.getByRole('heading',{name:product.title}).waitFor()
-      assert.ok(await buyer.locator('article img').evaluate(async i=>{await i.decode();return i.naturalWidth>0}))
+      assert.ok(await buyer.locator('.gallery>img').evaluate(async i=>{await i.decode();return i.naturalWidth>0}))
       assert.equal((await (await buyer.request.get(image)).body()).toString('base64'),product.image)
       if(replay||process.argv[3]==='--journey') {
         await click('同步并查看知识')

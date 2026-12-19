@@ -1,3 +1,4 @@
+import Operations from './Operations'
 import Icon from './Icon'
 import CopyDesk from './CopyDesk'
 import Inbox from './Inbox'
@@ -8,7 +9,7 @@ const states = {DRAFT:'待审核', APPROVED:'待发布', LIVE:'在售', RETIRED:
 type Item = {id:number, title:string, version:number, state:keyof typeof states, published:number|null}
 type Summary = Item & {origin:string,priceMinor:number,available:number,variants:number}
 type Variant = {origin?:string,supply?:string,warehouseQty?:number,factoryQty?:number,syncError?:string,syncedAt?:string,sku:string,label:string,priceMinor:number,available:number,onHand:number,stockVersion:number}
-type Detail = Item & {description:string,image:string,variants:Variant[],currency:string}
+type Detail = Item & {category:string,featured:boolean,photos:number[],description:string,image:string,variants:Variant[],currency:string}
 type Props = {exit:()=>void,expired:()=>void,error:string}
 type Knowledge = {status:'OFFLINE'|'READY'|'PENDING',note:string,revision:number,version?:number,title?:string}
 
@@ -94,9 +95,14 @@ export default function Catalog({exit,expired,error}:Props) {
   }
 
   const live = detail?.published??rows.find(r=>r.id===detail?.id)?.published
-  const current=inbox?'inbox':copy?'copy':orders?'orders':'product'
-  const pages={product:'商品管理',orders:'订单管理',copy:'选品与文案',inbox:'客服会话'} as const
-  function navigate(key:string) {
+  const [extra,openExtra]=useState<'overview'|'settings'|'log'|null>(null)
+  const [orderFilter,chooseStatus]=useState('')
+  const current=extra??(inbox?'inbox':copy?'copy':orders?'orders':'product')
+  const pages={overview:'经营概览',product:'商品管理',orders:'订单管理',copy:'选品与文案',inbox:'客服会话',settings:'店铺设置',log:'操作记录'} as const
+  function navigate(key:string,filter='') {
+    openExtra(key==='overview'||key==='settings'||key==='log'?key:null)
+    chooseStatus(filter)
+    window.scrollTo(0,0)
     expand(false);showCopy(key==='copy');toggle(key==='orders');showInbox(key==='inbox')
     if(key==='product'&&current==='product') {setDetail(undefined);edit(false)}
     setMessage('')
@@ -129,16 +135,17 @@ export default function Catalog({exit,expired,error}:Props) {
     </nav>
     <div className="content">
       <div className="pageTitle">
-        <h1><Icon name={current}/>{listing?'商品':copy?'智能选品':orders?'订单':inbox?'客服中心':editing?'新建商品':'商品详情'}</h1>
+        <h1><Icon name={current}/>{extra?pages[extra]:listing?'商品':copy?'智能选品':orders?'订单':inbox?'客服中心':editing?'新建商品':'商品详情'}</h1>
         {listing?<div className="actions">
           <button className="sub" onClick={exportRows} disabled={!rows.length}><Icon name="download"/>{checked.length?'导出所选':'导出本页'}</button>
           <button disabled={busy||!currency} onClick={()=>{edit(true);setDraftId(crypto.randomUUID());setCount(1);setMessage('')}}>＋ 新建商品</button>
         </div>:!inbox&&<button className="plain" onClick={back}>返回商品</button>}
       </div>
       <p role="status">{message || error || (busy?'正在同步…':'')}</p>
-      {inbox?<Inbox close={()=>showInbox(false)} expired={expired}/>:
-       copy?<CopyDesk expired={expired} created={id=>{showCopy(false);void run(()=>load(0,id))}}/>:
-       orders?<Orders expired={expired}/>:<fieldset disabled={busy} className="catalog">
+      {extra?<Operations key={extra} view={extra} expired={expired} go={navigate} show={id=>{back();void run(()=>load(page,id))}}/>:
+       inbox?<Inbox waiting={orderFilter==='WAITING'} close={()=>showInbox(false)} expired={expired}/>:
+       copy?<CopyDesk pendingOnly={orderFilter==='PENDING'} expired={expired} created={id=>{showCopy(false);void run(()=>load(0,id))}}/>:
+       orders?<Orders initial={orderFilter} expired={expired}/>:<fieldset disabled={busy} className="catalog">
       {listing?<div className="sheet">
         <div className="tools">
           <div className="tabs">{Object.entries({CURRENT:'店铺商品',ALL:'全部',...states,TEST:'测试样例'}).map(([key,label])=>
@@ -178,6 +185,23 @@ export default function Catalog({exit,expired,error}:Props) {
           <div className="summary"><img src={'data:image/png;base64,'+detail.image} alt={detail.title}/>
             <div><strong>{states[detail.state]}　版本 {detail.version}</strong><h2>{detail.title}</h2>
               <p>{detail.description}</p></div></div>
+          <h3>店铺展示</h3>
+          <form className="displaySettings" key={detail.id} onSubmit={e=>{
+            e.preventDefault()
+            const data=new FormData(e.currentTarget)
+            void run(async()=>{
+              await request('/'+detail.id+'/display',{version:detail.version,category:data.get('category'),featured:data.has('featured')},'PUT')
+              await load(page,detail.id)
+              setMessage('分类和推荐已保存')
+            })
+          }}>
+            <label>商品分类<select defaultValue={detail.category} name="category">
+              <option value="desk">桌面收纳</option><option value="pens">笔筒与笔袋</option><option value="cable">理线与数码收纳</option>
+              <option value="stands">设备支架</option><option value="lighting">桌面照明</option><option value="other">其他</option>
+            </select></label>
+            <label><input type="checkbox" defaultChecked={!!detail.featured} name="featured"/> 首页推荐</label>
+            <button className="plain">保存展示设置</button>
+          </form>
           <h3>规格与库存</h3>
           {detail.variants.map(v=><form className="stock" key={detail.id+'-'+v.sku+'-'+v.stockVersion}
             onSubmit={event=>{
@@ -188,7 +212,8 @@ export default function Catalog({exit,expired,error}:Props) {
                 await load(page,detail.id)
               })
             }}>
-            <div><b>{v.label}</b><small>{v.sku}</small></div>
+            <div><b>{v.label.replace(/ · (Supplier stock|CJ warehouse)$/,'')}</b>
+              <details className="skudetail"><summary>规格编号</summary><small>{v.sku}</small></details></div>
             <div>{detail.currency} {(v.priceMinor/100).toFixed(2)}<small>可售 {v.available}</small></div>
             {v.supply?<div className="cj-stock">
               <b>{v.origin==='US'?'美国':'中国'} · {v.supply==='FACTORY'?'工厂库存':'CJ 仓现货'}</b>

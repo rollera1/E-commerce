@@ -6,7 +6,7 @@ type Row={id:string,state:keyof typeof labels,product:number,latest:string}
 type Thread=Row&{sources?:{version:number,copyId:string,state:string,selectionId?:string}[],
   messages:{id:number,sender:keyof typeof senders,body:string,evidence?:string}[]}
 
-export default function Inbox({close,expired}:{close:()=>void,expired:()=>void}) {
+export default function Inbox({close,expired,waiting}:{waiting:boolean,close:()=>void,expired:()=>void}) {
   const [rows,list]=useState<Row[]>([])
   const [page,setPage]=useState(0)
   const [active,select]=useState<Thread>()
@@ -31,7 +31,9 @@ export default function Inbox({close,expired}:{close:()=>void,expired:()=>void})
         if(key!==active?.id||action==='/reply') {setText('');newId(crypto.randomUUID())}
         select({...thread,sources:thread.sources??active?.sources})
       }
-      list(await api('?page='+index))
+      const result:Row[]=await api('?page='+index)
+      list(result)
+      if(!key&&waiting&&result[0]?.state==='WAITING')select(await api('/'+result[0].id))
       setPage(index)
     } catch {notify('连接异常，请刷新会话核对发送结果。')}
     finally {setBusy(false)}

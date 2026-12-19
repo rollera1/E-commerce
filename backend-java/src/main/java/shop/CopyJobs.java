@@ -96,7 +96,7 @@ class CopyJobs {
                 SELECT id,source_id AS pid,parent_id AS parent,state,live,reason,created_at AS createdAt,
                     COALESCE(report->>'$.result.content.title',execution_request->>'$.previous.title',
                              report->>'$.result.snapshot.name') AS title
-                FROM copy_job ORDER BY created_at DESC LIMIT 50
+                FROM copy_job ORDER BY state='PENDING' DESC,created_at DESC LIMIT 50
                 """);
     }
 

@@ -21,6 +21,17 @@ record Draft(String sourceKey, String generationKey, Integer baseVersion, String
         require(key(sourceKey) && key(generationKey) && baseVersion != null && baseVersion >= 0);
         require("USD".equals(currency));
         require(text(title, 180) && text(description, 5000));
+        validateImage(image);
+        require(variants != null && !variants.isEmpty() && variants.size() <= 50);
+        var seen = new HashSet<String>();
+        for (Variant v : variants) {
+            require(v != null && v.sku != null && v.sku.matches("[A-Z0-9_-]{1,64}") && seen.add(v.sku));
+            require(text(v.label, 100) && v.price != null && v.price.matches("(0|[1-9][0-9]{0,6})([.][0-9]{1,2})?"));
+            require(v.minor() > 0 && v.stock != null && v.stock >= 0);
+        }
+    }
+
+    static void validateImage(byte[] image) {
         require(image != null && image.length >= 24 && image.length <= 512000);
         require(Arrays.equals(Arrays.copyOf(image, 8), new byte[]{-119,80,78,71,13,10,26,10}));
         var buffer = java.nio.ByteBuffer.wrap(image);
@@ -35,13 +46,6 @@ record Draft(String sourceKey, String generationKey, Integer baseVersion, String
             }
         } catch (IOException | IllegalArgumentException invalid) {
             throw new ResponseStatusException(BAD_REQUEST);
-        }
-        require(variants != null && !variants.isEmpty() && variants.size() <= 50);
-        var seen = new HashSet<String>();
-        for (Variant v : variants) {
-            require(v != null && v.sku != null && v.sku.matches("[A-Z0-9_-]{1,64}") && seen.add(v.sku));
-            require(text(v.label, 100) && v.price != null && v.price.matches("(0|[1-9][0-9]{0,6})([.][0-9]{1,2})?"));
-            require(v.minor() > 0 && v.stock != null && v.stock >= 0);
         }
     }
 

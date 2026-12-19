@@ -124,8 +124,10 @@ class Orders {
     }
 
     @GetMapping("/api/admin/orders")
-    List<Map<String,Object>> all() {
-        return db.queryForList(SUMMARY+" ORDER BY o.id DESC LIMIT 100");
+    List<Map<String,Object>> all(@RequestParam(defaultValue="") String status,@RequestParam(defaultValue="0") int page) {
+        if(page<0||!List.of("","PENDING","PAID","SHIPPED","COMPLETED","EXPIRED","CANCELLED").contains(status))
+            throw new ResponseStatusException(BAD_REQUEST);
+        return db.queryForList(SUMMARY+" WHERE (?='' OR o.status=?) ORDER BY o.id DESC LIMIT 100 OFFSET ?",status,status,page*100L);
     }
 
     @GetMapping("/api/buyer/orders/{id}")

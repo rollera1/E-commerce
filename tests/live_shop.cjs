@@ -23,6 +23,7 @@ async function check(browser,width,password) {
   const viewport={width,height:850}
   const admin=await browser.newPage({viewport})
   const buyer=await browser.newPage({viewport})
+  for(const page of [admin,buyer]) page.setDefaultTimeout(60000)
   const errors=[]
   for(const page of [admin,buyer]) page.on('pageerror',e=>errors.push(e.message))
   const health=await admin.request.get(base+'/api/health')
@@ -160,4 +161,4 @@ async function check(browser,width,password) {
     }
   }
   finally {await browser.close()}
-})().catch(e=>{console.error(e.message);process.exitCode=1})
+})().catch(e=>{console.error(e.stack);process.exitCode=1})

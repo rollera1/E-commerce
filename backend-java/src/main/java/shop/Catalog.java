@@ -123,21 +123,70 @@ class Catalog {
                 id, product.get("latest"), sku, adjustment.onHand());
     }
 
+    private static final List<String> CATEGORIES = List.of("desk","cable","pens","stands","lighting","other");
+
     @GetMapping("/api/store/products")
     List<Map<String,Object>> list(@RequestParam(defaultValue="") String q,
-                                  @RequestParam(defaultValue="0") int page) {
-        if (page < 0 || q.length() > 100) throw new ResponseStatusException(BAD_REQUEST);
-        return db.queryForList("""
-                SELECT p.id,p.currency,r.version,r.title,MIN(v.price_minor) AS priceMinor
+                                  @RequestParam(defaultValue="0") int page,
+                                  @RequestParam(defaultValue="") String category,
+                                  @RequestParam(defaultValue="featured") String sort,
+                                  @RequestParam(defaultValue="false") boolean available,
+                                  jakarta.servlet.http.HttpServletResponse response) {
+        if (page < 0 || q.length() > 100 || (!category.isEmpty()&&!CATEGORIES.contains(category)))
+            throw new ResponseStatusException(BAD_REQUEST);
+        String order=switch(sort) {
+            case "featured" -> "p.featured DESC,p.id DESC";
+            case "low" -> "priceMinor,p.id DESC";
+            case "high" -> "priceMinor DESC,p.id DESC";
+            case "new" -> "p.id DESC";
+            default -> throw new ResponseStatusException(BAD_REQUEST);
+        };
+        var items=db.queryForList("""
+                SELECT p.id,p.currency,p.category,p.featured,r.version,r.title,MIN(v.price_minor) AS priceMinor,
+                       SUM(i.on_hand-i.reserved) AS available
                 FROM product p JOIN product_revision r ON r.product_id=p.id AND r.version=p.published
                 JOIN product_variant v ON v.product_id=p.id AND v.version=p.published
-                WHERE LOCATE(?,r.title)>0 GROUP BY p.id,p.currency,r.version,r.title
-                ORDER BY p.id DESC LIMIT 20 OFFSET ?
-                """, q, 20L * page);
+                JOIN inventory i ON i.sku=v.sku
+                WHERE LOCATE(?,r.title)>0 AND (?='' OR p.category=?)
+                GROUP BY p.id,p.currency,p.category,p.featured,r.version,r.title
+                HAVING ?=FALSE OR SUM(i.on_hand-i.reserved)>0
+                """+" ORDER BY "+order+" LIMIT 21 OFFSET ?",q,category,category,available,20L*page);
+        response.setHeader("X-Has-Next",Boolean.toString(items.size()>20));
+        return items.subList(0,Math.min(20,items.size()));
+    }
+
+    record Display(int version,String category,boolean featured) {}
+    @PutMapping("/api/admin/products/{id}/display")
+    void display(@PathVariable long id,@RequestBody Display input) {
+        if(input.category==null || !CATEGORIES.contains(input.category))throw new ResponseStatusException(BAD_REQUEST);
+        check(lock(id).get("latest").equals(input.version));
+        db.update("UPDATE product SET category=?,featured=? WHERE id=?",input.category,input.featured,id);
+        db.update("INSERT INTO merchant_event(action,subject) VALUES ('DISPLAY',?)",id+" "+input.category+(input.featured?" featured":""));
+    }
+
+    record Photo(int version,byte[] image) {}
+    @PutMapping("/api/admin/products/{id}/photos/{slot}")
+    void photo(@PathVariable long id,@PathVariable int slot,@RequestBody Photo input) {
+        if(slot<1||slot>4)throw new ResponseStatusException(BAD_REQUEST);
+        Draft.validateImage(input.image);
+        check(lock(id).get("latest").equals(input.version));
+        db.update("""
+            INSERT INTO product_photo(product_id,version,slot,image) VALUES (?,?,?,?)
+            ON DUPLICATE KEY UPDATE image=?
+            """,id,input.version,slot,input.image,input.image);
+        db.update("INSERT INTO merchant_event(action,subject) VALUES ('PHOTO',?)",id+"/"+slot);
     }
 
     @GetMapping(value="/api/store/products/{id}/image", produces="image/png")
-    byte[] image(@PathVariable long id) {
+    byte[] image(@PathVariable long id,@RequestParam(defaultValue="0") int slot) {
+        if(slot!=0) {
+            var photos=db.queryForList("""
+                SELECT f.image FROM product_photo f JOIN product p ON p.id=f.product_id
+                WHERE p.id=? AND p.published=f.version AND f.slot=?
+                """,byte[].class,id,slot);
+            if(photos.isEmpty())throw new ResponseStatusException(NOT_FOUND);
+            return photos.getFirst();
+        }
         var images = db.queryForList("""
                 SELECT r.image FROM product p JOIN product_revision r ON r.product_id=p.id
                 WHERE p.id=? AND r.version=p.published
@@ -205,9 +254,10 @@ class Catalog {
 
     private Map<String,Object> view(long id, int version, boolean admin) {
         var result = db.queryForMap("""
-                SELECT p.id,p.currency,r.version,r.title,r.description,r.image,r.state FROM product p
+                SELECT p.id,p.currency,p.category,p.featured,r.version,r.title,r.description,r.image,r.state FROM product p
                 JOIN product_revision r ON p.id=r.product_id WHERE p.id=? AND r.version=?
                 """, id, version);
+        result.put("photos", db.queryForList("SELECT slot FROM product_photo WHERE product_id=? AND version=? ORDER BY slot",Integer.class,id,version));
         String fields = admin ? ",i.stock_version AS stockVersion,i.on_hand AS onHand,i.reserved,c.origin,c.supply,c.warehouse_qty AS warehouseQty,c.factory_qty AS factoryQty,c.last_error AS syncError,c.synced_at AS syncedAt" : "";
         result.put("variants", db.queryForList("SELECT v.sku,v.label,v.price_minor AS priceMinor,i.on_hand-i.reserved AS available"
                 + fields + " FROM product_variant v JOIN inventory i ON i.sku=v.sku"

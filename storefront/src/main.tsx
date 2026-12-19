@@ -5,9 +5,9 @@ import {createRoot} from 'react-dom/client'
 import Checkout, {type Order} from './Checkout'
 import './store.css'
 
-type Product = {id:number,title:string,priceMinor:number}
+type Product = {category:string,featured:boolean,available:number,id:number,title:string,priceMinor:number}
 type Variant = {sku:string,label:string,available:number,priceMinor:number}
-type Detail = Product & {description:string,image:string,variants:Variant[]}
+type Detail = Product & {photos:number[],description:string,image:string,variants:Variant[]}
 type Line = Variant & {title:string,quantity:number}
 type Cart = {version:number,items:Line[]}
 type Address = {id:string,recipient:string,street:string,unit:string,city:string,state:string,zip:string}
@@ -17,7 +17,13 @@ const buyer = '/api/buyer'
 const session = buyer+'/sessions'
 const empty:Cart = {version:0,items:[]}
 
+const categories:Record<string,string>={desk:'Desk essentials',cable:'Cable storage',pens:'Pen holders & cases',stands:'Stands & risers',lighting:'Desk lamps'}
+const defaults={category:'',sort:'featured',available:false}
 function Store() {
+  const [options,setOptions]=useState(defaults)
+  const [more,setMore]=useState(false)
+  const [photo,setPhoto]=useState(0)
+  const [policy,setPolicy]=useState(false)
   const [orders,setOrders] = useState<Order[]>([])
   const [account,setAccount] = useState('')
   const [cart,setCart] = useState<Cart>(empty)
@@ -64,16 +70,38 @@ function Store() {
     finally { setBusy(false) }
   }
 
-  async function browse(term='',index=0) {
+  async function browse(term='',index=0,next=defaults) {
+    const params=new URLSearchParams()
+    if(term)params.set('q',term)
+    if(index)params.set('page',String(index))
+    if(next.category)params.set('category',next.category)
+    if(next.sort!=='featured')params.set('sort',next.sort)
+    if(next.available)params.set('available','true')
+    const url='/shop/index.html'+(params.size?'?'+params:'')
     if(location.pathname.startsWith('/shop/products/')) {
-      location.assign('/shop/index.html'+(term?'?q='+encodeURIComponent(term):''))
+      location.assign(url)
       return
     }
-    setItems(await api(products+'?q='+encodeURIComponent(term)+'&page='+index))
-    history.replaceState(null,'',location.pathname+(term?'?q='+encodeURIComponent(term):''))
+    const res=await fetch(products+'?'+params)
+    if(!res.ok)throw Error('Unable to load this collection. Try Shop to start again.')
+    const list=await res.json()
+    setMore(res.headers.get('X-Has-Next')==='true')
+    setItems(list)
+    history.replaceState(null,'',url)
+    setOptions(next)
+    setGuide(false)
     setQuery(term)
     setPage(index)
     setPanel('shop')
+  }
+
+  function filter(next:typeof defaults) {
+    const previous=options
+    setOptions(next)
+    void run(async()=>{
+      try { await browse(query,0,next) }
+      catch(error){setOptions(previous);throw error}
+    })
   }
 
   async function restore() {
@@ -87,7 +115,13 @@ function Store() {
     if(match) {
       setDetail(await api(products+'/'+match[1]))
       setPanel('detail')
-    } else await browse(new URLSearchParams(location.search).get('q')?.slice(0,100))
+    } else {
+      const p=new URLSearchParams(location.search)
+      const category=p.get('category')||''
+      const sort=p.get('sort')||''
+      await browse(p.get('q')?.slice(0,100),Math.max(0,Number(p.get('page'))|0),{
+        category:Object.hasOwn(categories,category)?category:'',sort:['low','high','new'].includes(sort)?sort:'featured',available:p.get('available')==='true'})
+    }
     const status = await fetch(session+'/current',{cache:'no-store'})
     if (status.ok) await restore()
   })},[])
@@ -138,8 +172,9 @@ function Store() {
   }
 
   const [guide,setGuide]=useState(false)
-  const home=panel==='shop'&&!query&&page===0&&items.length>0
-  useEffect(()=>{window.scrollTo(0,0)},[panel,query,page])
+  const filtered=!!(query||options.category||options.available||options.sort!=='featured')
+  const home=panel==='shop'&&!filtered&&page===0&&items.length>0
+  useEffect(()=>{window.scrollTo(0,0)},[panel,query,page,options.category])
   const signup = panel==='register'
   return <fieldset disabled={busy} className={home?'home':''}>
     <div className="banner">U.S. storefront &nbsp; · &nbsp; Demo checkout only</div>
@@ -148,7 +183,7 @@ function Store() {
             <input name="q" aria-label="Search products" placeholder="Search products" maxLength={100} defaultValue={query}/>
             <button>Search</button>
           </form>
-      <button className="brand" onClick={()=>{open('shop');window.scrollTo(0,0)}}>Field Supply</button>
+      <button className="brand" onClick={()=>{open('shop');window.scrollTo(0,0)}}><i aria-hidden="true"/>Field Supply</button>
       <nav aria-label="Account and bag">
         <button onClick={()=>open('addresses')}><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 22v-2a8 7 0 0 1 16 0v2"/></svg>{account?'Account':'Sign in'}</button>
         {account&&<button onClick={()=>run(showOrders)}>Orders</button>}
@@ -157,11 +192,7 @@ function Store() {
     </header>
     <nav className="categories" aria-label="Browse">
       <button onClick={()=>home?document.getElementById('collection')?.scrollIntoView():open('shop')}>Shop</button>
-      <button onClick={()=>run(()=>browse('Desk'))}>Desk essentials</button>
-      <button onClick={()=>run(()=>browse('Cable'))}>Cable storage</button>
-      <button onClick={()=>run(()=>browse('Pen'))}>Pen holders & cases</button>
-      <button onClick={()=>run(()=>browse('Desk Lamp'))}>Desk lamps</button>
-
+      {Object.entries(categories).map(([key,label])=><button key={key} aria-pressed={options.category===key&&panel==='shop'} onClick={()=>run(()=>browse('',0,{...defaults,category:key}))}>{label}</button>)}
       <button aria-expanded={guide} onClick={()=>setGuide(!guide)}>Buying guide</button>
     </nav>
     {guide&&<aside><h2>Organizing your desk</h2><p>Keep everyday pens within reach, group spare cables in a case and use a riser to free up space under your screen.</p><p>Shopping in the United States? Prices are in USD. Review shipping costs before placing a test order. No payment or delivery takes place.</p><button onClick={()=>setGuide(false)}>Close guide</button></aside>}
@@ -169,21 +200,33 @@ function Store() {
       {home&&<Studio/>}
       <div role="status">{notice || (busy?'Loading…':'')}</div>
       {panel==='shop' && <>
-        <div className="heading" id="collection"><h2>{query?'Search results':'The collection'}</h2>
-          {query&&<button onClick={()=>open('shop')}>Clear search</button>}
+        <div className="heading" id="collection"><h2>{query?'Search results':categories[options.category]||'The collection'}</h2>
+          <div className="filters">
+            <label><input type="checkbox" checked={options.available} onChange={e=>filter({...options,available:e.target.checked})}/> In stock only</label>
+            <select aria-label="Sort products" value={options.sort} onChange={e=>filter({...options,sort:e.target.value})}>
+              <option value="featured">Featured first</option><option value="new">Newest first</option>
+              <option value="low">Price: low to high</option><option value="high">Price: high to low</option>
+            </select>
+          </div>
+          {filtered&&<button onClick={()=>open('shop')}>Clear search</button>}
         </div>
         <div className="grid">{items.map(p=><a className="tile" key={p.id} href={'/shop/products/'+p.id}>
-          <img loading="lazy" src={products+'/'+p.id+'/image'} alt=""/><div><b>{p.title}</b><span>From {usd(p.priceMinor)}</span><em>View product ↗</em></div></a>)}</div>
-        {!busy&&!items.length&&<p className="empty">{query?'No matches. Try another search.':'No products available right now.'}</p>}
-        <nav>{page>0&&<button onClick={()=>run(()=>browse(query,page-1))}>Previous</button>}
-          {items.length===20&&<button onClick={()=>run(()=>browse(query,page+1))}>Next</button>}</nav>
+          <img loading="lazy" src={products+'/'+p.id+'/image'} alt=""/>{(p.featured||!p.available)&&<span className="flag">{p.available?'Our pick':'Sold out'}</span>}<div><b>{p.title}</b><span>{usd(p.priceMinor)}</span></div></a>)}</div>
+        {!busy&&!items.length&&<p className="empty">{filtered?'No matches. Try another search.':'No products available right now.'}</p>}
+        <nav>{page>0&&<button onClick={()=>run(()=>browse(query,page-1,options))}>Previous</button>}
+          {more&&<button onClick={()=>run(()=>browse(query,page+1,options))}>Next</button>}</nav>
       </>}
       {panel==='detail' && detail && <article>
-        <img alt={detail.title} src={'data:image/png;base64,'+detail.image}/>
-        <div><h1>{detail.title}</h1><p>{detail.description}</p>
+        <div className="gallery">
+          <img alt={detail.title} src={photo?products+'/'+detail.id+'/image?slot='+photo:'data:image/png;base64,'+detail.image}/>
+          {!!detail.photos?.length&&<><div>{[0,...detail.photos].map(slot=><button key={slot} aria-label={'View photo '+(slot+1)} aria-pressed={photo===slot} onClick={()=>setPhoto(slot)}>
+            <img src={products+'/'+detail.id+'/image?slot='+slot} alt=""/></button>)}</div>
+            <small>Photos may show other colors or accessories. Choose from the options listed.</small></>}
+        </div>
+        <div><button className="crumb" onClick={()=>open('shop')}>← Back to shop</button><h1>{detail.title}</h1><p>{detail.description}</p><h2>Choose an option</h2>
           {detail.variants.map(v=>{
             const n=cart.items.find(l=>l.sku===v.sku)?.quantity??0
-            return <div className="line" key={v.sku}><b>{v.label}</b><span>{usd(v.priceMinor)}</span>
+            return <div className="line" key={v.sku}><b><span>{v.label.replace(/ · (Supplier stock|CJ warehouse)$/,'')}</span><small>{v.available>0?v.available+' available':'Out of stock'}</small></b><span>{usd(v.priceMinor)}</span>
               <button className="solid" disabled={n>=Math.min(99,v.available)} onClick={()=>number(v.sku,n+1)}>
                 {!v.available?'Sold out':!account?'Sign in to add':n>=Math.min(99,v.available)?'Limit reached':'Add to bag'}</button></div>
           })}
@@ -245,7 +288,10 @@ function Store() {
             <button className="solid">Save address</button>
             {editing&&<button type="button" onClick={()=>edit(undefined)}>Cancel</button>}
           </form></article></>}
-    </main><footer><b>Field Supply</b><span>United States · USD</span></footer>
+    </main><footer><b>Field Supply</b>
+      <button aria-expanded={policy} onClick={()=>setPolicy(!policy)}>Shipping & returns</button>
+      <span>United States · USD</span></footer>
+    {policy&&<aside><h2>Shipping & returns</h2><p>This US demo store uses a $5 flat shipping fee at checkout. Test orders never charge a card or ship a package. No return is needed.</p><button onClick={()=>setPolicy(false)}>Close</button></aside>}
   </fieldset>
 }
 createRoot(document.getElementById('root')!).render(<Store/>)

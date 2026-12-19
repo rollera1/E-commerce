@@ -54,6 +54,18 @@ export default function Studio(){
         <path d="M-28 31h248v33H-28z" fill="#d7b38b"/><path d="M-28 31l59-26h208v26" fill="#fff2cf"/>
         <path d="M-28 31h200m-200 33h200" stroke="#913c1e" strokeWidth="5"/>
       </g>
+      <g transform="translate(737 569)">
+        <ellipse rx="115" ry="16" cx="-30" cy="8" fill="#311607" opacity=".65" filter="url(#blur)"/>
+        <ellipse rx="61" ry="12" cy="-131" fill="#5a3826" stroke="#d09b5d" strokeWidth="4"/>
+        {[-16,-8,4,12,21].map((angle,i)=><g key={angle} transform={`rotate(${angle} 0 -60) translate(${i*8-17} ${i%2*23})`}>
+          <rect width="13" height="197" x="-7" y="-237" fill={['#a54126','#e4c07e','#504431','#b15b28','#edcd96'][i]}/>
+          <path d="M-7 -237L0 -263L6 -237Z" fill="#f6cc96"/><path d="M-2 -256L0 -263L2 -256Z" fill="#30251e"/>
+          <path d="M4 -237v170" stroke="#fff1cb" opacity=".5" strokeWidth="3"/>
+        </g>)}
+        <path d="M-61 -131Q0 -109 61 -131L53 0Q0 22 -53 0Z" fill="url(#stem)"/>
+        <path d="M-61 -131Q0 -109 61 -131L53 0Q0 22 -53 0Z" fill="#8f4126" opacity=".64"/>
+        {Array.from({length:23},(_,i)=><path key={i} d={`M${(i-11)*5} ${-120-(i-11)**2*.075} l${(11-i)*.65} 130`} stroke="#4c281a" opacity=".25" strokeWidth="2"/>)}
+      </g>
       <rect width="1440" height="720" filter="url(#grain)" opacity=".095"/>
     </svg>
     <div className="intro"><h1>A clearer desk</h1><p>Give your pens, cables and papers a place of their own.</p><a href="#collection">Shop the collection</a></div>

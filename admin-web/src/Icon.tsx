@@ -1,4 +1,7 @@
 const paths={
+ overview:'M3 3h7v10H3z M14 3h7v5h-7z M14 12h7v9h-7z M3 17h7v4H3z',
+ settings:'M3 6h4m4 0h10M3 18h10m4 0h4M7 4h4v4H7zM13 16h4v4h-4z',
+ log:'M6 3h12v18H6zM9 8h6M9 12h6M9 16h3',
  product:'M3 4h9l9 9-8 8-10-10z M8 8h.1',
  orders:'M4 5h16v15H4z M4 13h5l1 2h4l1-2h5 M8 9h8',
  copy:'M10 3l2.4 6.6L19 12l-6.6 2.4L10 21l-2.4-6.6L1 12l6.6-2.4z M19 2v6m-3-3h6',

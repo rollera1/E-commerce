@@ -21,13 +21,13 @@ const errors:Record<string,string> = {
   CANCELLED:'已取消，已发出的调用仍可能计费。',
   NO_VERIFIED_STOCK:'没有可核验的美国仓现货规格。'
 }
-type Props = {expired:()=>void,created:(id:number)=>void}
+type Props = {pendingOnly:boolean,expired:()=>void,created:(id:number)=>void}
 const labels:Record<string,string>={claim:'领取任务',finish:'结束',verify:'核验库存',generate:'生成文案',selection:'选品',running:'运行中',started:'已开始',saved:'已保存',succeeded:'成功',failed:'失败',cancelled:'已取消',cancel:'取消'}
 const translate=(s:string)=>labels[s]||s
 const states:Record<string,string> = {PENDING:'待审核',REJECTED:'已退回',APPROVED:'已通过',FAILED:'失败',RUNNING:'生成中'}
 
-export default function CopyDesk({expired,created}:Props) {
-  const [group,filter]=useState('real')
+export default function CopyDesk({expired,created,pendingOnly}:Props) {
+  const [group,filter]=useState(pendingOnly?'pending':'real')
   const [jobs,list]=useState<Job[]>([])
   const [job,select]=useState<Job>()
   const [items,results]=useState<Candidate[]>([])
@@ -59,7 +59,7 @@ export default function CopyDesk({expired,created}:Props) {
   async function refresh(id?:string) {
     const rows:Job[]=await api()
     list(rows)
-    const key=id||rows.find(row=>row.pid!=='sample-lamp')?.id
+    const key=id||rows.find(row=>pendingOnly?row.state==='PENDING':row.pid!=='sample-lamp')?.id
     if(key) select(await api('/'+key))
   }
   useEffect(()=>{void run(()=>refresh())},[])
@@ -85,9 +85,10 @@ export default function CopyDesk({expired,created}:Props) {
   }
   return <fieldset className="desk" disabled={busy}>
     <aside><div className="tools"><b>任务记录</b><button className="plain" onClick={()=>run(()=>refresh(job?.id))}>刷新任务</button></div>
-      <div className="tabs">{[['real','货源商品'],['sample','样例'],['all','全部']].map(([value,label])=>
+      <div className="tabs">{[['real','货源商品'],['pending','待审核'],['sample','样例'],['all','全部']].map(([value,label])=>
         <button key={value} aria-pressed={group===value} onClick={()=>filter(value)}>{label}</button>)}</div>
-      {jobs.filter(j=>group==='all'||(j.pid==='sample-lamp')===(group==='sample')).map(j=><button className="row" data-task={j.id} key={j.id} aria-pressed={j.id===job?.id}
+      {group==='pending'&&!busy&&!jobs.some(j=>j.state==='PENDING')&&<p>暂无待审核文案</p>}
+      {jobs.filter(j=>group==='pending'?j.state==='PENDING':group==='all'||(j.pid==='sample-lamp')===(group==='sample')).map(j=><button className="row" data-task={j.id} key={j.id} aria-pressed={j.id===job?.id}
         onClick={()=>run(async()=>select(await api('/'+j.id)))}>
         <b>{j.pid==='sample-lamp'?'台灯文案样例':j.title||'货源商品文案'}</b>
         <small><span className={'badge '+j.state}>{states[j.state]}</span> {j.parent?'返修':'首稿'} · {j.createdAt?.replace('T',' ').slice(5,16)}</small></button>)}

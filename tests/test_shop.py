@@ -26,6 +26,8 @@ class ShopTests(unittest.TestCase):
         config["EC2_PYTHON"] = __import__("sys").executable
         java = Path(os.environ["JAVA_HOME"]) / "bin/java"
         options = ["-Dshop.test.ttl=0"] if os.getenv("EXPIRE_TEST") else []
+        if port := os.getenv("EC2_TEST_DB_PORT"):
+            options.append("-Dshop.test.dbPort="+str(int(port)))
         process = subprocess.Popen([str(java), *options, "-jar", str(jar), "--server.port=0"],
                                    env={**{k: os.environ[k] for k in ("SystemRoot", "TEMP", "PATH")
                                            if k in os.environ}, **config},
