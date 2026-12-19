@@ -119,15 +119,22 @@ class Orders {
             """;
 
     @GetMapping("/api/buyer/orders")
-    List<Map<String,Object>> mine(HttpServletRequest request) {
+    List<Map<String,Object>> mine(HttpServletRequest request,@RequestParam(required=false) Long number) {
+        if(number!=null) {
+            long buyer=buyers.require(request);
+            if(number<1)throw new ResponseStatusException(BAD_REQUEST);
+            return db.queryForList(SUMMARY+" WHERE o.buyer_id=? AND o.id=?",buyer,number);
+        }
         return db.queryForList(SUMMARY+" WHERE o.buyer_id=? ORDER BY o.id DESC LIMIT 100",buyers.require(request));
     }
 
     @GetMapping("/api/admin/orders")
-    List<Map<String,Object>> all(@RequestParam(defaultValue="") String status,@RequestParam(defaultValue="0") int page) {
-        if(page<0||!List.of("","PENDING","PAID","SHIPPED","COMPLETED","EXPIRED","CANCELLED").contains(status))
+    List<Map<String,Object>> all(@RequestParam(defaultValue="") String status,@RequestParam(defaultValue="0") int page,
+                                  @RequestParam(required=false) Long number) {
+        if(page<0||(number!=null&&number<1)||!List.of("","PENDING","PAID","SHIPPED","COMPLETED","EXPIRED","CANCELLED").contains(status))
             throw new ResponseStatusException(BAD_REQUEST);
-        return db.queryForList(SUMMARY+" WHERE (?='' OR o.status=?) ORDER BY o.id DESC LIMIT 100 OFFSET ?",status,status,page*100L);
+        return db.queryForList(SUMMARY+" WHERE (?='' OR o.status=?) AND (? IS NULL OR o.id=?) ORDER BY o.id DESC LIMIT 100 OFFSET ?",
+                status,status,number,number,page*100L);
     }
 
     @GetMapping("/api/buyer/orders/{id}")
@@ -135,8 +142,17 @@ class Orders {
         return order(buyers.require(request),id);
     }
 
+    @GetMapping("/api/admin/orders/{id}")
+    Map<String,Object> merchantOrder(@PathVariable long id) {
+        return withItems(db.queryForList(SUMMARY+" WHERE o.id=?",id),id);
+    }
+
     private Map<String,Object> order(long buyer,long id) {
         var rows = db.queryForList(SUMMARY+" WHERE o.buyer_id=? AND o.id=?",buyer,id);
+        return withItems(rows,id);
+    }
+
+    private Map<String,Object> withItems(List<Map<String,Object>> rows,long id) {
         if (rows.isEmpty()) throw new ResponseStatusException(NOT_FOUND);
         var order = rows.getFirst();
         order.put("items",db.queryForList("""

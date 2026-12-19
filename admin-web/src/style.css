@@ -176,3 +176,6 @@ details small{margin:6px 0}
 .cj-stock{grid-column:span 2;background:#f5f6f5;border-radius:8px;padding:12px}
 .cj-stock small{line-height:1.8}
 .ops .row:hover{background:#f7f7f7}
+
+.order-info{grid-column:1/-1;background:#f7f7f8;border-radius:10px;padding:4px 18px 16px}
+.order-info footer{margin-top:14px;gap:10px;flex-wrap:wrap}

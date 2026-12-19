@@ -324,6 +324,19 @@ class ShopTests(unittest.TestCase):
             self.assertEqual(self.call("POST", path+"/cancel", cookie=a)[0], 200)
         self.assertEqual(stock(), (1, 0))
         b, second = prepare()
+        number = str(order["id"])
+        lookup = route+"?number="+number
+        self.assertEqual(json.loads(self.call("GET",lookup,cookie=b)[2]),[])
+        self.assertEqual(json.loads(self.call("GET",lookup,cookie=a)[2])[0]["status"],"CANCELLED")
+        self.assertEqual(self.call("GET",route+"?number=0",cookie=a)[0],400)
+        detail = "/api/admin/orders/"+number
+        self.assertEqual(self.call("GET",detail,cookie=a)[0],401)
+        snapshot = json.loads(self.call("GET",detail,cookie=admin)[2])
+        self.assertEqual(snapshot["items"],order["items"])
+        self.assertEqual(snapshot["shippingMinor"],500)
+        self.assertNotIn("address",snapshot)
+        self.assertEqual(self.call("GET","/api/admin/orders/0",cookie=admin)[0],404)
+        self.assertEqual(self.call("GET","/api/admin/orders?number=abc",cookie=admin)[0],400)
         help_path = base+"/support/orders/"
         self.assertEqual(self.call("GET",help_path+str(order["id"]),cookie=b)[0],404)
         self.assertEqual(self.call("GET",help_path+str(order["id"]))[0],401)

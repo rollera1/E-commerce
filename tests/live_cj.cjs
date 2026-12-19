@@ -123,6 +123,7 @@ const base = 'http://127.0.0.1:18120'
         const order=(await buyer.locator('.line b').innerText()).split('#')[1]
         await click('订单管理')
         const row=page.locator('.stock').filter({has:page.getByText('订单 #'+order,{exact:true})})
+        await row.getByText('核对并发货').click()
         await row.getByText('模拟发货').click()
         await row.getByText('已发货',{exact:true}).waitFor()
         await buy('Orders')

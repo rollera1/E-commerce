@@ -1,3 +1,4 @@
+import OrderSummary,{type Receipt} from '../../OrderSummary'
 import Studio from './Studio'
 import React, {useEffect, useState} from 'react'
 import Support, {OrderHelp} from './Support'
@@ -24,6 +25,8 @@ function Store() {
   const [more,setMore]=useState(false)
   const [photo,setPhoto]=useState(0)
   const [policy,setPolicy]=useState(false)
+  const [receipt,showReceipt]=useState<Receipt>()
+  const [orderNumber,findOrder]=useState('')
   const [orders,setOrders] = useState<Order[]>([])
   const [account,setAccount] = useState('')
   const [cart,setCart] = useState<Cart>(empty)
@@ -42,6 +45,8 @@ function Store() {
     setAccount('')
     setCart(empty)
     setOrders([])
+    showReceipt(undefined)
+    findOrder('')
     setDetail(undefined)
     setAddresses([])
     edit(undefined)
@@ -135,8 +140,11 @@ function Store() {
     if (status.ok) await restore()
   })},[])
 
-  async function showOrders() {
-    setOrders(await api(buyer+'/orders'))
+  async function showOrders(number='') {
+    const list=await api(buyer+'/orders'+(number?'?number='+number:''))
+    findOrder(number)
+    showReceipt(undefined)
+    setOrders(list)
     setCart(await api(buyer+'/cart'))
     setPanel('orders')
   }
@@ -144,7 +152,7 @@ function Store() {
   function act(id:number,action:string) {
     void run(async()=>{
       await api(buyer+'/orders/'+id+'/'+action,'POST')
-      await showOrders()
+      await showOrders(orderNumber)
     })
   }
 
@@ -273,15 +281,28 @@ function Store() {
           usd={usd} api={api} run={run} manage={()=>open('addresses')} done={showOrders}/>}
         <button onClick={()=>open('shop')}>Continue shopping</button></>}
       {panel==='orders' && <><h1>Your orders</h1>
-        {!orders.length && <p>No orders yet.</p>}
+        <form key={orderNumber} className="order-lookup" onSubmit={submit(async data=>{
+          const n=String(data.get('number')).trim().replace(/^#/,'')
+          if(n&&!/^[1-9][0-9]{0,14}$/.test(n))throw Error('Enter a valid order number.')
+          await showOrders(n)
+        })}>
+          <input type="search" name="number" aria-label="Order number" placeholder="Order number" defaultValue={orderNumber}/>
+          <button className="solid">Find order</button>
+          {orderNumber&&<button type="button" onClick={()=>run(showOrders)}>All orders</button>}
+        </form>
+        {!orders.length && <p>{orderNumber?'No matching order. Check the order number.':'No orders yet.'}</p>}
         {orders.map(o=><div className="line" key={o.id}>
           <b>Order #{o.id}</b><span>{usd(o.totalMinor)}</span><span>{o.status}</span>
-          {o.tracking && <span>Tracking {o.tracking}</span>}
+          {o.tracking && receipt?.id!==o.id && <span>Tracking {o.tracking}</span>}
+          <button aria-expanded={receipt?.id===o.id} onClick={()=>run(async()=>{
+            showReceipt(receipt?.id===o.id?undefined:await api(buyer+'/orders/'+o.id))
+          })}>{receipt?.id===o.id?'Hide details':'View details'}</button>
           <OrderHelp key={o.status} id={o.id} api={api}/>
           {o.status==='PENDING' && <>
             <button className="solid" onClick={()=>act(o.id,'test-payment')}>Simulate payment</button>
             <button onClick={()=>act(o.id,'cancel')}>Cancel order</button></>}
           {o.status==='SHIPPED' && <button onClick={()=>act(o.id,'complete')}>Confirm receipt</button>}
+          {receipt?.id===o.id&&<OrderSummary order={receipt}/>}
         </div>)}</>}
       {panel==='addresses' && <><div className="heading"><h1>Shipping addresses</h1>
         <button onClick={()=>run(async()=>{await api(session+'/current','DELETE');clear()})}>Sign out</button></div>

@@ -26,7 +26,7 @@ public class Shop {
         var pool = new HikariDataSource();
         int port = test ? Integer.getInteger("shop.test.dbPort",13307) : 13307;
         if(port<1024 || port>65535)throw new IllegalArgumentException("Invalid local port");
-        pool.setJdbcUrl("jdbc:mysql://127.0.0.1:" + port + "/" + schema + "?connectTimeout=3000&socketTimeout=8000");
+        pool.setJdbcUrl("jdbc:mysql://127.0.0.1:" + port + "/" + schema + "?connectTimeout=3000&socketTimeout=8000&connectionTimeZone=SERVER");
         pool.setUsername(test ? "ec2_app" : "ec2_preview");
         pool.setPassword(password);
         pool.setMaximumPoolSize(6);
