@@ -20,20 +20,23 @@ final class AdminSession {
     private static final String KEY = "shop.merchant";
     private final JdbcTemplate db;
     private final Clock clock;
+    private final String username;
     private final byte[] hash;
     private final byte[] salt;
     private int failures;
     private long reset;
 
-    AdminSession(JdbcTemplate db, Clock clock, @Value("${EC2_ADMIN_HASH:}") String config) {
+    AdminSession(JdbcTemplate db, Clock clock, @Value("${EC2_ADMIN_HASH:}") String config,
+                 @Value("${EC2_ADMIN_USERNAME:admin}") String username) {
+        this.username = username;
         this.db = db;
         this.clock = clock;
-        boolean valid = config.matches("[0-9a-f]{32}:[0-9a-f]{64}");
+        boolean valid = username.matches("[A-Za-z0-9_.-]{1,64}") && config.matches("[0-9a-f]{32}:[0-9a-f]{64}");
         salt = valid ? HexFormat.of().parseHex(config.substring(0, 32)) : null;
         hash = valid ? HexFormat.of().parseHex(config.substring(33)) : null;
     }
 
-    record Login(String password) {
+    record Login(String username, String password) {
         @Override public String toString() { return "Login[redacted]"; }
     }
     record Status(boolean configured, boolean authenticated) {}
@@ -53,7 +56,7 @@ final class AdminSession {
         long now = clock.millis();
         if (now >= reset) failures = 0;
         if (failures >= 5) return ResponseEntity.status(429).build();
-        if (!matches(body.password())) {
+        if (!matches(body.password()) || !username.equals(body.username())) {
             if (++failures == 1) reset = now + 60_000;
             audit("LOGIN", "DENIED");
             return ResponseEntity.status(401).build();

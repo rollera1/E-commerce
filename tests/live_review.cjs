@@ -14,6 +14,7 @@ const base=remote?'http://127.0.0.1:18128':'http://127.0.0.1:18120'
     const click=name=>adminClick(page,name)
     assert.equal((await (await page.request.get(base+'/api/health')).json()).mode,remote?'preview':'test')
     await page.goto(base)
+    await page.locator('[name=username]').fill('admin')
     await page.locator('[name=password]').fill(pass)
     await click('登录')
     await click('选品与文案')

@@ -14,6 +14,7 @@ async function check(browser,width,pass){
   const click=name=>adminClick(page,name)
   assert.equal((await (await page.request.get(base+'/api/health')).json()).mode,'test')
   await page.goto(base)
+  await page.locator('[name=username]').fill('admin')
   await page.locator('[name=password]').fill(pass)
   await click('登录')
   await page.locator('button.product').first().waitFor()

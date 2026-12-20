@@ -59,7 +59,7 @@ class ShopTests(unittest.TestCase):
             client.close()
 
     def login(self, cookie=""):
-        status, new, _ = self.call("POST", body={"password": self.password}, cookie=cookie)
+        status, new, _ = self.call("POST", body={"username": "admin", "password": self.password}, cookie=cookie)
         self.assertEqual(status, 200)
         self.assertIn("HttpOnly", new)
         self.assertIn("SameSite=Strict", new)
@@ -70,7 +70,7 @@ class ShopTests(unittest.TestCase):
         self.assertEqual(self.call("GET", "/api/admin/products")[0], 401)
         for headers in [{"Forwarded": "for=127.0.0.1"}, {"X-Forwarded-For": "127.0.0.1"},
                         {"Host": "example.invalid"}, {"Origin": "null"}, {"X-Shop-Request": ""}]:
-            self.assertEqual(self.call("POST", body={"password": self.password}, **headers)[0], 403)
+            self.assertEqual(self.call("POST", body={"username": "admin", "password": self.password}, **headers)[0], 403)
 
     def test_buyer_cart(self):
         from concurrent.futures import ThreadPoolExecutor
@@ -407,7 +407,7 @@ class ShopTests(unittest.TestCase):
 
     def test_z_throttle(self):
         for status in [401] * 5 + [429]:
-            self.assertEqual(self.call("POST", body={"password": "bad"})[0], status)
+            self.assertEqual(self.call("POST", body={"username": "admin", "password": "bad"})[0], status)
 
 
 if __name__ == "__main__":

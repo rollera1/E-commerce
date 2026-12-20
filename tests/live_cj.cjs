@@ -18,6 +18,7 @@ const base = 'http://127.0.0.1:18120'
       data:{keyword:'desk lamp',maxUsd:25}})
     assert.equal(denied.status(),401)
     await page.goto(base)
+    await page.locator('[name=username]').fill('admin')
     await page.locator('[name=password]').fill(password)
     await page.getByRole('button',{name:'登录'}).click()
     await adminClick(page,'选品与文案')

@@ -20,6 +20,7 @@ const base='http://127.0.0.1:18120'
       assert.equal((await page.request.get(api)).status(),401)
       assert.equal((await page.request.put(api,{headers,data:{warningLevel:2}})).status(),401)
       await page.goto(base)
+      await page.locator('[name=username]').fill('admin')
       await page.locator('[name=password]').fill(pass)
       await click('登录')
       await click('经营概览')

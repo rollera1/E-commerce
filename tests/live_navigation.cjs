@@ -30,6 +30,7 @@ const base='http://127.0.0.1:18120'
       await back.click()
       await page.locator('.tile').first().waitFor()
       await page.goto(base)
+      await page.locator('[name=username]').fill('admin')
       await page.locator('[name=password]').fill(pass)
       const click=name=>adminClick(page,name)
       await click('登录')

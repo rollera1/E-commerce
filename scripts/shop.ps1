@@ -44,7 +44,7 @@ if ($Action -eq 'stop') {
 if ($Action -eq 'copy-password') {
     if (!(Test-Path $secret)) {throw '请先启动对应环境'}
     Set-Clipboard -Value (ConvertFrom-SecureString (ConvertTo-SecureString (Get-Content $secret -Raw)) -AsPlainText)
-    Write-Output '商家口令已复制，请粘贴到本机商家登录框，用后清空剪贴板。'
+    Write-Output '商家密码已复制，请粘贴到本机商家登录框，用后清空剪贴板。'
     exit 0
 }
 if (!$JavaHome) {$JavaHome=$env:JAVA_HOME}

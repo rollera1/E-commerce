@@ -54,6 +54,7 @@ async function check(browser,width) {
   const button = name => adminClick(page,name)
   const fits = async () => assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true)
   await page.goto('http://127.0.0.1:18120/')
+  await page.locator('[name=username]').fill('admin')
   await page.locator('[name=password]').fill('synthetic-test-only')
   await button('登录')
   await button('＋ 新建商品')

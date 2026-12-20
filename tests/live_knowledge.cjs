@@ -15,6 +15,7 @@ const headers={Origin:base,'X-Shop-Request':'1'}
     const wait=text=>page.getByText(text,{exact:true}).waitFor()
     assert.equal((await (await page.request.get(base+'/api/health')).json()).mode,'test')
     await page.goto(base)
+    await page.locator('[name=username]').fill('admin')
     await page.locator('[name=password]').fill(password)
     await click('登录')
     await page.getByRole('heading',{name:'商品',exact:true}).waitFor()

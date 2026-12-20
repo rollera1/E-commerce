@@ -11,6 +11,7 @@ const headers={Origin:base,'X-Shop-Request':'1'}
     for(const width of [1366,390]){
       const page=await browser.newPage({viewport:{width,height:900}})
       await page.goto(base)
+      await page.locator('[name=username]').fill('admin')
       await page.locator('[name=password]').fill(password)
       await page.getByRole('button',{name:'登录'}).click()
       await page.locator('button.product').first().waitFor()

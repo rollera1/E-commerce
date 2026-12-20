@@ -17,6 +17,7 @@ const base='http://127.0.0.1:18120'
       }
       assert.equal((await (await page.request.get(base+'/api/health')).json()).mode,'test')
       await page.goto(base)
+      await page.locator('[name=username]').fill('admin')
       await page.locator('[name=password]').fill(pass)
       await click('登录')
       const row=page.locator('button.product').filter({hasText:'White USB Desk Lamp - Demo'})
