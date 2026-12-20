@@ -2,8 +2,10 @@ const {adminClick}=require('./admin_controls.cjs')
 const { chromium } = require('playwright')
 const assert = require('node:assert/strict')
 const { randomBytes } = require('node:crypto')
-const base = 'http://127.0.0.1:18120'
 const mode = process.argv[2]
+const remote = process.argv.includes('--remote')
+if(remote) assert.equal(mode,'preview')
+const base = remote?'http://127.0.0.1:18128':'http://127.0.0.1:18120'
 const button = (page,name)=>page.getByRole('button',{name,exact:true}).click()
 const fit = async page=>assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
 const fill = async (page,values)=>{
@@ -43,7 +45,14 @@ async function check(browser,width,password) {
     const headers={'Origin':base,'X-Shop-Request':'1'}
     assert.equal((await buyer.request.post(base+'/api/buyer/orders/1/test-payment',{headers})).status(),403)
     assert.equal((await admin.request.post(base+'/api/admin/orders/1/shipments',{headers})).status(),403)
-    await buyer.getByText('No products available right now.').waitFor()
+    if(remote&&!process.argv.includes('--empty')){
+      await buyer.locator('.tile').first().click()
+      await buyer.locator('.gallery>img').evaluate(i=>i.decode())
+      await fit(buyer)
+      await adminClick(admin,'订单管理')
+      await admin.getByLabel('订单状态').waitFor()
+      await fit(admin)
+    }else await buyer.getByText('No products available right now.').waitFor()
   } else {
     assert.equal(mode,'test')
     const suffix=randomBytes(6).toString('hex').toUpperCase()

@@ -2,7 +2,8 @@
 const {chromium}=require('playwright')
 const {adminClick}=require('./admin_controls.cjs')
 const assert=require('node:assert/strict')
-const base='http://127.0.0.1:18120'
+const remote=process.argv.includes('--remote')
+const base=remote?'http://127.0.0.1:18128':'http://127.0.0.1:18120'
 ;(async()=>{
   const pass=require('node:fs').readFileSync(0,'utf8').trim()
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH})
@@ -11,7 +12,7 @@ const base='http://127.0.0.1:18120'
     page.setDefaultTimeout(60000)
     const api=base+'/api/admin/copy'
     const click=name=>adminClick(page,name)
-    assert.equal((await (await page.request.get(base+'/api/health')).json()).mode,'test')
+    assert.equal((await (await page.request.get(base+'/api/health')).json()).mode,remote?'preview':'test')
     await page.goto(base)
     await page.locator('[name=password]').fill(pass)
     await click('登录')
