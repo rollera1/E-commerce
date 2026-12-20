@@ -57,7 +57,7 @@ async function check(browser,width) {
   await page.locator('[name=password]').fill('synthetic-test-only')
   await button('登录')
   await button('＋ 新建商品')
-  await page.getByText('保存草稿').waitFor()
+  await page.getByRole('button',{name:'保存草稿',exact:true}).waitFor()
   await fits()
   for (const [name,value] of Object.entries({title:'便携阅读灯',description:'合成测试商品',sku0:'LAMP-1',label0:'白色',price0:'9.95',stock0:'4'})) {
     await page.locator('[name='+name+']').fill(value)

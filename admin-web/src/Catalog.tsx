@@ -1,3 +1,4 @@
+import Gallery from './Gallery'
 import Operations from './Operations'
 import Icon from './Icon'
 import CopyDesk from './CopyDesk'
@@ -202,6 +203,7 @@ export default function Catalog({exit,expired,error}:Props) {
             <label><input type="checkbox" defaultChecked={!!detail.featured} name="featured"/> 首页推荐</label>
             <button className="plain">保存展示设置</button>
           </form>
+          <Gallery key={detail.id+'-'+detail.version} product={detail} expired={expired}/>
           <h3>规格与库存</h3>
           {detail.variants.map(v=><form className="stock" key={detail.id+'-'+v.sku+'-'+v.stockVersion}
             onSubmit={event=>{
@@ -256,6 +258,7 @@ export default function Catalog({exit,expired,error}:Props) {
           <label>商品描述<textarea name="description" required rows={3} maxLength={5000}/></label>
           <label>商品主图 <small>PNG，最大 500 KB，宽高不超过 1600 像素</small>
             <input type="file" name="image" accept="image/png" required/></label>
+          <small>保存草稿后，可在商品详情中添加和调整附图。</small>
           <h3>规格与库存</h3>
           {Array.from({length:count},(_,i)=><div className="stock" key={i}>
             <label>SKU<input name={'sku'+i} required pattern="[A-Z0-9_\-]{1,64}" title="大写字母、数字、下划线或短横线"/></label>

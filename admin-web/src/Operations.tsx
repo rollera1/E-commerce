@@ -8,7 +8,7 @@ type Report={
   events:{action:string,subject:string,happened:string}[]
 }
 const labels:Record<string,string>={DRAFT:'创建草稿',approve:'审核商品',publish:'发布商品',reapprove:'重新审核',withdraw:'下架商品',
-  STOCK:'调整库存',CJ_SYNC:'同步库存',DISPLAY:'修改分类与推荐',PHOTO:'更新附图',WARNING:'修改库存预警值',
+  STOCK:'调整库存',CJ_SYNC:'同步库存',DISPLAY:'修改分类与推荐',GALLERY:'保存商品图集',PHOTO:'更新附图',WARNING:'修改库存预警值',
   APPROVED:'已通过',REJECTED:'已退回',FAILED:'生成失败',PENDING:'待审核',RUNNING:'生成中',
   PAID:'模拟付款',LATE_PAYMENT:'支付超时',CREATED:'创建订单',SHIPPED:'模拟发货',COMPLETED:'确认收货',EXPIRED:'订单超时',CANCELLED:'取消订单'}
 const eventText=(action:string,subject:string)=>{

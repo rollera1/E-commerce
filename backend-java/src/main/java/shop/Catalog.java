@@ -164,6 +164,49 @@ class Catalog {
         db.update("INSERT INTO merchant_event(action,subject) VALUES ('DISPLAY',?)",id+" "+input.category+(input.featured?" featured":""));
     }
 
+    record Gallery(int version,String revision,List<byte[]> images) {}
+
+    // 槽位和内容共同决定版本，兼容旧的单槽上传接口。
+    private Gallery gallery(long id,int version) {
+        var slots = new java.util.StringJoiner(",");
+        var images = db.query("""
+                SELECT slot,image,SHA2(image,256) AS digest FROM product_photo
+                WHERE product_id=? AND version=? ORDER BY slot
+                """,(rs,n)->{
+                    slots.add(rs.getInt("slot")+":"+rs.getString("digest"));
+                    return rs.getBytes("image");
+                },id,version);
+        return new Gallery(version,slots.toString(),images);
+    }
+
+    @GetMapping("/api/admin/products/{id}/photos")
+    Gallery photos(@PathVariable long id,@RequestParam int version) {
+        check(lock(id).get("latest").equals(version));
+        return gallery(id,version);
+    }
+
+    @PutMapping("/api/admin/products/{id}/photos")
+    Gallery savePhotos(@PathVariable long id,@RequestBody Gallery input) {
+        if(input.images==null || input.images.size()>4 || input.revision==null)
+            throw new ResponseStatusException(BAD_REQUEST);
+        for(int i=0;i<input.images.size();i++) {
+            byte[] image=input.images.get(i);
+            Draft.validateImage(image);
+            for(int j=0;j<i;j++)if(java.util.Arrays.equals(image,input.images.get(j)))
+                throw new ResponseStatusException(BAD_REQUEST);
+        }
+        check(lock(id).get("latest").equals(input.version));
+        var current=gallery(id,input.version);
+        if(java.util.Arrays.deepEquals(current.images.toArray(),input.images.toArray()))return current;
+        check(current.revision.equals(input.revision));
+        db.update("DELETE FROM product_photo WHERE product_id=? AND version=?",id,input.version);
+        for(int i=0;i<input.images.size();i++)
+            db.update("INSERT INTO product_photo(product_id,version,slot,image) VALUES (?,?,?,?)",
+                    id,input.version,i+1,input.images.get(i));
+        db.update("INSERT INTO merchant_event(action,subject) VALUES ('GALLERY',?)",Long.toString(id));
+        return gallery(id,input.version);
+    }
+
     record Photo(int version,byte[] image) {}
     @PutMapping("/api/admin/products/{id}/photos/{slot}")
     void photo(@PathVariable long id,@PathVariable int slot,@RequestBody Photo input) {
