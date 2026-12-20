@@ -11,7 +11,7 @@ class AdminSessionTest {
     @Test
     void unconfiguredFailsClosed() throws Exception {
         var db = mock(JdbcTemplate.class);
-        var controller = new AdminSession(db, Clock.systemUTC(), "broken", "admin");
+        var controller = new AdminSession(db, Clock.systemUTC(), "broken", "admin", "test");
         var login = new AdminSession.Login("operator", "private");
         assertEquals(503, controller.login(login, new MockHttpServletRequest()).getStatusCode().value());
         assertFalse(login.toString().contains("private"));
@@ -21,7 +21,7 @@ class AdminSessionTest {
     @Test
     void windowReopensAtOneMinute() throws Exception {
         var clock = mock(Clock.class);
-        var controller = new AdminSession(mock(JdbcTemplate.class), clock, "a".repeat(32) + ":" + "b".repeat(64), "admin");
+        var controller = new AdminSession(mock(JdbcTemplate.class), clock, "a".repeat(32) + ":" + "b".repeat(64), "admin", "test");
         var request = new MockHttpServletRequest();
         var login = new AdminSession.Login(null, null);
         for (int i = 0; i < 5; i++) assertEquals(401, controller.login(login, request).getStatusCode().value());
@@ -35,7 +35,7 @@ class AdminSessionTest {
         var key = new javax.crypto.spec.PBEKeySpec("synthetic-password".toCharArray(), new byte[16], 600_000, 256);
         var digest = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(key);
         String config = "0".repeat(32) + ":" + java.util.HexFormat.of().formatHex(digest.getEncoded());
-        var controller = new AdminSession(mock(JdbcTemplate.class), Clock.systemUTC(), config, "owner");
+        var controller = new AdminSession(mock(JdbcTemplate.class), Clock.systemUTC(), config, "owner", "test");
         var request = new MockHttpServletRequest();
         for (String name : new String[]{null, "", "admin", "Owner"}) {
             var login = new AdminSession.Login(name, "synthetic-password");
@@ -45,6 +45,20 @@ class AdminSessionTest {
         var good = new AdminSession.Login("owner", "synthetic-password");
         assertTrue(controller.login(good, request).getBody().authenticated());
         assertFalse(good.toString().contains("owner"));
+    }
+
+    @Test
+    void onlyExplicitPreviewAllowsSixCharacters() throws Exception {
+        for (String password : new String[]{"short", "sample"}) {
+            var key = new javax.crypto.spec.PBEKeySpec(password.toCharArray(), new byte[16], 600_000, 256);
+            var digest = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(key);
+            String config = "0".repeat(32) + ":" + java.util.HexFormat.of().formatHex(digest.getEncoded());
+            for (String mode : new String[]{"preview", "test", "", "production"}) {
+                var controller = new AdminSession(mock(JdbcTemplate.class), Clock.systemUTC(), config, "owner", mode);
+                var response = controller.login(new AdminSession.Login("owner", password), new MockHttpServletRequest());
+                assertEquals(mode.equals("preview") && password.length() == 6 ? 200 : 401, response.getStatusCode().value());
+            }
+        }
     }
 
     @Test

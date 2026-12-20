@@ -21,13 +21,16 @@ final class AdminSession {
     private final JdbcTemplate db;
     private final Clock clock;
     private final String username;
+    private final int minimumLength;
     private final byte[] hash;
     private final byte[] salt;
     private int failures;
     private long reset;
 
     AdminSession(JdbcTemplate db, Clock clock, @Value("${EC2_ADMIN_HASH:}") String config,
-                 @Value("${EC2_ADMIN_USERNAME:admin}") String username) {
+                 @Value("${EC2_ADMIN_USERNAME:admin}") String username,
+                 @Value("${EC2_MODE:}") String mode) {
+        minimumLength = "preview".equals(mode) ? 6 : 12;
         this.username = username;
         this.db = db;
         this.clock = clock;
@@ -69,7 +72,7 @@ final class AdminSession {
     }
 
     private boolean matches(String password) throws GeneralSecurityException {
-        if (password == null || password.length() < 12 || password.length() > 128) return false;
+        if (password == null || password.length() < minimumLength || password.length() > 128) return false;
         var key = new PBEKeySpec(password.toCharArray(), salt, 600_000, 256);
         try {
             return MessageDigest.isEqual(hash,
