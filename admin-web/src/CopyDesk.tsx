@@ -21,6 +21,15 @@ const errors:Record<string,string> = {
   CANCELLED:'已取消，已发出的调用仍可能计费。',
   NO_VERIFIED_STOCK:'没有可核验的美国仓现货规格。'
 }
+type Search = {id:string,keyword:string,maxUsd:number}
+const pendingKey='shop.pendingSelection'
+function pendingSearch():Search|undefined {
+  try {
+    const v=JSON.parse(sessionStorage.getItem(pendingKey)||'null')
+    if(v&&/^[a-f0-9-]{36}$/.test(v.id)&&typeof v.keyword==='string'&&v.keyword.length<=80&&
+      Number.isInteger(v.maxUsd)&&v.maxUsd>0&&v.maxUsd<=100000) return v
+  } catch {return undefined}
+}
 type Props = {pendingOnly:boolean,expired:()=>void,created:(id:number)=>void}
 const labels:Record<string,string>={claim:'领取任务',finish:'结束',verify:'核验库存',generate:'生成文案',selection:'选品',running:'运行中',started:'已开始',saved:'已保存',succeeded:'成功',failed:'失败',cancelled:'已取消',cancel:'取消'}
 const translate=(s:string)=>labels[s]||s
@@ -35,6 +44,9 @@ export default function CopyDesk({expired,created,pendingOnly}:Props) {
   const [budget,setBudget]=useState<string>()
   const [selectionId,setSelectionId]=useState<string>()
   const [trace,setTrace]=useState<{id:string,state:string,attempt:number,steps:{tool:string,outcome:string,ms:number}[]}>()
+  const [searching,searchingNow]=useState(false)
+  const [unfinished,remember]=useState(pendingSearch)
+  const [previous,compare]=useState<Job>()
   const [busy,pending]=useState(false)
   const [message,notify]=useState('')
   const data=job?.report?.result
@@ -46,6 +58,7 @@ export default function CopyDesk({expired,created,pendingOnly}:Props) {
     if(res.status===401) expired()
     if(!res.ok) throw Error(res.status===409?'状态已变更，请刷新核对版本。':'操作未完成，请检查输入和服务配置。')
     const response=await res.json()
+    if(path==='/search') return response
     if(response.error) throw Error(errors[response.error]||response.error)
     return response
   }
@@ -83,6 +96,36 @@ export default function CopyDesk({expired,created,pendingOnly}:Props) {
       await refresh(result.id)
     })
   }
+  function search(request:Search) {
+    void run(async()=>{
+      results([])
+      choose(undefined)
+      setSelectionId(undefined)
+      sessionStorage.setItem(pendingKey,JSON.stringify(request))
+      remember(request)
+      searchingNow(true)
+      try {
+        const response=await api('/search',request)
+        if(['IN_PROGRESS','UNAVAILABLE','WORKER_FAILED','INTERRUPTED'].includes(response.error)) {
+          notify('任务尚未返回结果，请稍后继续原任务。')
+          return
+        }
+        sessionStorage.removeItem(pendingKey)
+        remember(undefined)
+        if(response.error) {
+          notify(errors[response.error]||'查询未完成，请核对服务配置与用量。')
+          return
+        }
+        const {keywords,maxUsd,rejected,items}=response.result
+        setSelectionId(request.id)
+        results(items)
+        setBudget(maxUsd)
+        notify(`检索 ${keywords.join(' → ')}，上限 $${maxUsd}。已过滤 ${rejected.length} 项，可选 ${items.length} 项。`)
+      } catch {
+        notify('服务不可用或连接中断。恢复后请继续原任务，避免重复查询。')
+      } finally {searchingNow(false)}
+    })
+  }
   return <fieldset className="desk" disabled={busy}>
     <aside><div className="tools"><b>任务记录</b><button className="plain" onClick={()=>run(()=>refresh(job?.id))}>刷新任务</button></div>
       <div className="tabs">{[['real','货源商品'],['pending','待审核'],['sample','样例'],['all','全部']].map(([value,label])=>
@@ -98,22 +141,20 @@ export default function CopyDesk({expired,created,pendingOnly}:Props) {
       <form onSubmit={e=>{
         e.preventDefault()
         const form=new FormData(e.currentTarget)
-        results([])
-        choose(undefined)
-        void run(async()=>{
-          const id=crypto.randomUUID()
-          const response=await api('/search',{id,keyword:form.get('keyword'),maxUsd:Number(form.get('maxUsd'))})
-          setSelectionId(id)
-          results(response.result.items)
-          const {keywords,maxUsd,rejected,items}=response.result
-          setBudget(maxUsd)
-          notify(`检索 ${keywords.join(' → ')}，上限 $${maxUsd}。已过滤 ${rejected.length} 项，可选 ${items.length} 项。`)
-        })
+        search({id:crypto.randomUUID(),keyword:String(form.get('keyword')).trim(),maxUsd:Number(form.get('maxUsd'))})
       }}>
-        <label>选品需求<input name="keyword" placeholder="白色台灯，预算 20 美元或英文商品词" required maxLength={80}/></label>
-        <label>最高货源价（美元）<input name="maxUsd" required type="number" min="1" max="100000" defaultValue={25}/></label>
-        <button>查询 CJ（消耗点数，最多两次）</button>
+        <label>选品需求<input name="keyword" defaultValue={unfinished?.keyword} placeholder="白色台灯，预算 20 美元或英文商品词" required maxLength={80}/></label>
+        <label>最高货源价（美元）<input name="maxUsd" required type="number" min="1" max="100000" defaultValue={unfinished?.maxUsd??25}/></label>
+        <button disabled={!!unfinished}>查询 CJ（消耗点数，最多两次）</button>
       </form>
+      {searching&&<p role="status">正在查询 CJ 美国仓，筛选符合预算的商品…</p>}
+      {unfinished&&!searching&&<div>
+        <p>上次查询未完成 · {unfinished.keyword} · 上限 ${unfinished.maxUsd}</p>
+        <small>任务编号 {unfinished.id}。继续将沿用原条件，重新查询可能再次消耗点数。</small>
+        <button onClick={()=>search(unfinished)}>继续原任务</button>
+        <button className="plain" onClick={()=>{sessionStorage.removeItem(pendingKey);remember(undefined);notify('已移除本页记录，后台任务不会被取消。')}}>放弃恢复</button>
+      </div>}
+      {!busy&&message&&<p role="status">{message}</p>}
       {items.length>0&&<p>优先匹配原词，再按低价、库存排序。确认后复核美国仓规格。</p>}
       {items.map(item=><button className="row" key={item.id} aria-pressed={chosen?.id===item.id} onClick={()=>choose(item)}>
         {item.name} · USD {item.usd} · 列表库存 {item.warehouse}<small>匹配 {item.matches.join(' · ')}</small></button>)}
@@ -122,7 +163,7 @@ export default function CopyDesk({expired,created,pendingOnly}:Props) {
         <button className="plain" onClick={()=>choose(undefined)}>取消选品</button></div>}
       <button className="plain" onClick={()=>start('sample-lamp',false)}>离线台灯样例</button>
       <button className="plain" onClick={()=>start('sample-lamp',true)}>用真实模型生成台灯文案</button>
-      <p role="status">{busy?'正在处理…':message}</p>
+      {busy&&!searching&&<p role="status">正在处理…</p>}
       {job&&<div key={job.id}><h3><span className={'badge '+job.state}>{states[job.state]}</span> {copy?.title||'文案任务'}</h3>
         <details><summary>任务详情与执行记录</summary>
         <small>货源编号 {job.pid}</small>
@@ -139,6 +180,17 @@ export default function CopyDesk({expired,created,pendingOnly}:Props) {
         </div>)}
         </details>
         {job.parent&&<button className="plain" onClick={()=>run(()=>refresh(job.parent))}>查看父版本</button>}
+        {job.parent&&copy&&<>
+          <button className="plain" onClick={()=>run(async()=>compare(previous?.id===job.parent?undefined:await api('/'+job.parent)))}>
+            {previous?.id===job.parent?'收起对比':'对比返修前后'}</button>
+          {previous?.id===job.parent&&previous?.report?.result&&<div className="revision">
+            <p>退回意见 · {previous.reason}</p>
+            <h3>返修前</h3><b>{previous.report.result.content.title}</b>
+            <p>{previous.report.result.content.description}</p>
+            <ul>{previous.report.result.content.bulletPoints.map((v,i)=><li key={i}>{v}</li>)}</ul>
+            <h3>返修后</h3>
+          </div>}
+        </>}
         {job.report?.error&&<p>{errors[job.report.error]||job.report.error}</p>}
         {job.state==='RUNNING'&&<button onClick={()=>run(async()=>{
           await api('/'+job.id+'/cancel',{})
@@ -148,7 +200,8 @@ export default function CopyDesk({expired,created,pendingOnly}:Props) {
           <p>{copy.description}</p><b>{copy.seoTitle}</b><p>{copy.metaDescription}</p><small>{copy.tags.join(' · ')}</small></>}
         {job.state==='PENDING'&&<form onSubmit={e=>{
           e.preventDefault()
-          const reason=new FormData(e.currentTarget).get('reason')
+          const reason=String(new FormData(e.currentTarget).get('reason')).trim()
+          if(!reason) {notify('请填写具体的退回意见。');return}
           void run(async()=>{await api('/'+job.id+'/review',{approve:false,reason});await refresh(job.id)})
         }}>
           <button type="button" onClick={()=>run(async()=>{
@@ -178,7 +231,9 @@ export default function CopyDesk({expired,created,pendingOnly}:Props) {
         }}>
           <label>主图 PNG<input required type="file" name="image" accept="image/png"/></label>
           <label>原商品版本（首次填 0）<input required type="number" name="baseVersion" min="0" defaultValue={job.baseVersion}/></label>
-          <label>SKU<input name="sku" required/></label><label>规格<input name="label" required/></label>
+          <label>SKU<small>最多 64 位，仅限大写字母、数字、短横线和下划线</small>
+            <input name="sku" required maxLength={64} pattern="[A-Z0-9_\-]+"
+              onChange={e=>{e.currentTarget.value=e.currentTarget.value.toUpperCase()}}/></label><label>规格<input name="label" required/></label>
           <label>售价 USD<input name="price" type="number" min=".01" step=".01" required/></label>
           <label>在库<input name="stock" type="number" min="0" required/></label>
           <button>创建待审草稿</button>
