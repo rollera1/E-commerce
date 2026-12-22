@@ -43,17 +43,21 @@ def candidates(rows, ceiling):
     accepted, rejected = [], []
     for row in rows:
         pid = str(row.get("pid") or row.get("id") or "")
-        price = str(row.get("sellPrice") or "")
+        price = str(row.get("sellPrice") or "").strip()
+        # 只识别明确的单价或升序区间，最低价仅用于初筛。
+        amount = r"[0-9]{1,7}(?:\.[0-9]{1,2})?"
+        match = re.fullmatch(rf"({amount})(?:\s*--?\s*({amount}))?", price)
         stock = row.get("warehouseInventoryNum")
         if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", pid):
             rejected.append("IDENTITY")
         elif type(stock) is not int or stock <= 0:
             rejected.append("STOCK_UNKNOWN" if type(stock) is not int or stock < 0 else "EMPTY")
-        elif not re.fullmatch(r"\d{1,7}(?:\.\d{1,2})?", price) or not 0 < Decimal(price) <= ceiling:
+        elif (not match or not 0 < Decimal(match[1]) <= ceiling
+              or (match[2] and Decimal(match[2]) < Decimal(match[1]))):
             rejected.append("PRICE")
         else:
             accepted.append({"id": pid, "name": text(row.get("nameEn") or row.get("productNameEn"), 240),
-                             "usd": price, "warehouse": stock})
+                             "usd": match[1], "highUsd": match[2], "warehouse": stock})
     return {"items": sorted(accepted, key=lambda r: (Decimal(r["usd"]), r["id"])), "rejected": rejected}
 
 

@@ -3,7 +3,7 @@ import {useEffect,useState} from 'react'
 type Copy = {title:string,description:string,bulletPoints:string[],seoTitle:string,metaDescription:string,tags:string[]}
 type Job = {title?:string,createdAt?:string,baseVersion:number,id:string,pid:string,parent?:string,selectionId?:string,state:string,live:boolean,reason?:string,
   report?:{error?:string,durationMs:number,result?:{mode:string,tokens:number,content:Copy}}}
-type Candidate = {id:string,name:string,usd:string,warehouse:number,matches:string[]}
+type Candidate = {id:string,name:string,usd:string,highUsd?:string,warehouse:number,matches:string[]}
 const errors:Record<string,string> = {
   SELECTION_MISMATCH:'商品或预算与选品记录不符，未调用模型。',
   TRANSPORT_OR_FORMAT:'连接或响应格式异常，调用结果未知。请先核对用量。',
@@ -12,7 +12,7 @@ const errors:Record<string,string> = {
   CONNECTION_LOST:'连接中断，请先核对用量。',
   TRUNCATED_RESPONSE:'响应不完整，请先核对用量。',
   INVALID_RESPONSE:'响应格式异常，请先核对用量。',
-  REFINE_QUERY:'请改用英文商品词，或输入如“白色台灯，预算 20 美元”。',
+  REFINE_QUERY:'请改用英文商品词，或输入如“桌面收纳盒，预算 15 美元”。只填写一个美元上限。',
   CJ_1600014:'CJ 账号暂停了 API 访问，请在 My CJ 重新启用。',
   CJ_1600201:'CJ 点数不足，请核对账户额度。',
   CJ_COOLDOWN:'CJ 请求暂停，请稍后重试。',
@@ -120,7 +120,8 @@ export default function CopyDesk({expired,created,pendingOnly}:Props) {
         setSelectionId(request.id)
         results(items)
         setBudget(maxUsd)
-        notify(`检索 ${keywords.join(' → ')}，上限 $${maxUsd}。已过滤 ${rejected.length} 项，可选 ${items.length} 项。`)
+        const hint=items.length?'':rejected.includes('PRICE')?' 没有合适的商品，请检查价格上限或调整关键词。':' 没有合适的商品，请调整关键词。'
+        notify(`检索 ${keywords.join(' → ')}，上限 $${maxUsd}。已过滤 ${rejected.length} 项，可选 ${items.length} 项。${hint}`)
       } catch {
         notify('服务不可用或连接中断。恢复后请继续原任务，避免重复查询。')
       } finally {searchingNow(false)}
@@ -143,7 +144,7 @@ export default function CopyDesk({expired,created,pendingOnly}:Props) {
         const form=new FormData(e.currentTarget)
         search({id:crypto.randomUUID(),keyword:String(form.get('keyword')).trim(),maxUsd:Number(form.get('maxUsd'))})
       }}>
-        <label>选品需求<input name="keyword" defaultValue={unfinished?.keyword} placeholder="白色台灯，预算 20 美元或英文商品词" required maxLength={80}/></label>
+        <label>选品需求<input name="keyword" defaultValue={unfinished?.keyword} placeholder="例如：桌面收纳盒，预算 15 美元" required maxLength={80}/></label>
         <label>最高货源价（美元）<input name="maxUsd" required type="number" min="1" max="100000" defaultValue={unfinished?.maxUsd??25}/></label>
         <button disabled={!!unfinished}>查询 CJ（消耗点数，最多两次）</button>
       </form>
@@ -157,7 +158,7 @@ export default function CopyDesk({expired,created,pendingOnly}:Props) {
       {!busy&&message&&<p role="status">{message}</p>}
       {items.length>0&&<p>优先匹配原词，再按低价、库存排序。确认后复核美国仓规格。</p>}
       {items.map(item=><button className="row" key={item.id} aria-pressed={chosen?.id===item.id} onClick={()=>choose(item)}>
-        {item.name} · USD {item.usd} · 列表库存 {item.warehouse}<small>匹配 {item.matches.join(' · ')}</small></button>)}
+        {item.name} · USD {item.usd}{item.highUsd&&' – '+item.highUsd} · 列表库存 {item.warehouse}<small>匹配 {item.matches.join(' · ')}</small></button>)}
       {chosen&&<div><p>已选 {chosen.name}</p>
         <button onClick={()=>{start(chosen.id,true,undefined,budget);choose(undefined)}}>确认选品并调用模型</button>
         <button className="plain" onClick={()=>choose(undefined)}>取消选品</button></div>}

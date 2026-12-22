@@ -3,7 +3,14 @@ import re
 from decimal import Decimal
 from providers import ExternalError
 
-WORDS = {"桌面台灯": "desk lamp", "台灯": "desk lamp", "手机壳": "phone case",
+WORDS = {"桌面收纳盒": "desk organizer", "桌面收纳架": "desk organizer",
+         "桌面收纳": "desk organizer", "桌面整理": "desk organizer",
+         "笔筒": "pen holder", "笔袋": "pencil case", "文件架": "file organizer",
+         "显示器支架": "monitor stand", "笔记本支架": "laptop stand", "手机支架": "phone stand",
+         "理线夹": "cable clip", "理线器": "cable organizer", "理线盒": "cable box",
+         "桌面托盘": "desk tray", "抽屉收纳": "drawer organizer",
+         "木质": "wooden", "透明": "clear", "金属": "metal", "塑料": "plastic",
+         "桌面台灯": "desk lamp", "台灯": "desk lamp", "手机壳": "phone case",
          "水杯": "water bottle", "背包": "backpack", "收纳盒": "storage box",
          "白色": "white", "黑色": "black", "便携": "portable", "可折叠": "foldable",
          "无线": "wireless", "可充电": "rechargeable"}
@@ -14,6 +21,11 @@ ALIASES = {"desk": "desktop", "lamp": "light", "phone": "smartphone", "case": "c
 
 def plan(query, ceiling):
     query = query.lower()
+    # 排除其他货币及非上限条件，防止数字变为普通关键词。
+    if re.search(r"\b(?:eur|euros?|gbp|pounds?|cny|above|minimum|between|over)\b|(?:^|\s)-\d",query):
+        raise ExternalError("REFINE_QUERY")
+    query = re.sub(r"\b(under|below|up to)\s+(\d+(?:\.\d{1,2})?)(?![\w.]|\s*(?:usd|dollars?))",
+                   r"\1 \2 usd",query)
     if re.search(r"不要|排除|至少|以上|不低于|[><]|\b(?:not|without|over|minimum)\b", query):
         raise ExternalError("REFINE_QUERY")
     query = re.sub(r"\$(\d+(?:\.\d{1,2})?)(?![\d.]|\s*(?:usd|美元|美金|dollars?))", r"\1 usd", query)
@@ -23,6 +35,8 @@ def plan(query, ceiling):
     if budgets:
         ceiling = min(Decimal(budgets[0]), ceiling)
         query = re.sub(LIMIT, " ", query)
+    if re.search(r"\b(?:under|below|up to|budget|price|usd|dollars?)\b",query):
+        raise ExternalError("REFINE_QUERY")
     for word, replacement in WORDS.items():
         query = query.replace(word, " "+replacement+" ")
     query = re.sub(FILLER, " ", query)
@@ -31,7 +45,7 @@ def plan(query, ceiling):
     if not re.fullmatch(r"[a-z0-9 -]+", query) or ceiling <= 0:
         raise ExternalError("REFINE_QUERY")
     terms = list(dict.fromkeys(re.findall(r"[a-z0-9]+", query)))
-    attributes = {"white", "black", "portable", "foldable", "wireless", "rechargeable"}
+    attributes = {"white", "black", "portable", "foldable", "wireless", "rechargeable","wooden","clear","metal","plastic"}
     if not 1 <= len(terms) <= 8 or not any(t.isalpha() and t not in attributes for t in terms):
         raise ExternalError("REFINE_QUERY")
     return terms, ceiling
@@ -48,7 +62,8 @@ def select(source, query, ceiling, candidates):
         rejected.extend(page["rejected"])
         found = {}
         for item in page["items"]:
-            words = set(re.findall(r"[a-z0-9]+", item["name"].lower()))
+            title = re.findall(r"[a-z0-9]+", item["name"].lower())
+            words = set(title)
             matches = []
             for term in terms:
                 alias = ALIASES.get(term, term)
@@ -56,7 +71,11 @@ def select(source, query, ceiling, candidates):
                 match = next((w for w in choices if w in words), None)
                 if match:
                     matches.append(match)
-            if len(matches) != len(terms):
+            # 类目中心词需出现在同一短语内，避免长标题中无关词拼成假匹配。
+            category = [word for word in matches if word not in {"black", "white", "clear", "metal", "plastic",
+                        "wooden", "portable", "wireless", "foldable", "rechargeable"}]
+            adjacent = any(set(category).issubset(title[i:i+len(category)+1]) for i in range(len(title)))
+            if len(matches) != len(terms) or not adjacent:
                 rejected.append("UNRELATED")
                 continue
             item["matches"] = matches

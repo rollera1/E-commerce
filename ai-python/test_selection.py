@@ -22,6 +22,30 @@ class SelectionTests(unittest.TestCase):
             with self.assertRaises(ExternalError):
                 plan(query, 20)
 
+    def test_desk_storage_and_price_limits(self):
+        for query, terms, limit in [
+            ("桌面收纳盒，预算15美元", ["desk","organizer"],15),
+            ("帮我找黑色笔筒，最高 8 美元", ["black","pen","holder"],8),
+            ("理线夹", ["cable","clip"],25),
+            ("显示器支架", ["monitor","stand"],25),
+            ("desk organizer under 10", ["desk","organizer"],10),
+            ("desk tray below $8.50", ["desk","tray"],8.5),
+            ("pen holder up to 50", ["pen","holder"],25),
+        ]:
+            self.assertEqual(plan(query,25),(terms,limit))
+        for query in ["desk tray under 1.234", "desk stand under -5", "pen holder under 30 euros",
+                      "pen holder under 15 below 12", "desk tray below", "desk stand above 15"]:
+            with self.assertRaises(ExternalError,msg=query):
+                plan(query,25)
+
+    def test_supplier_price_range(self):
+        prices = ["2.02 -- 4.86","5-32","-1","20--10","0--1","5 USD","21.99","2--3--4"]
+        rows = [dict(pid=str(i),nameEn="Desktop organizer",sellPrice=value,warehouseInventoryNum=3)
+                for i,value in enumerate(prices)]
+        result = candidates(rows, 20)
+        self.assertEqual([(r["usd"],r["highUsd"]) for r in result["items"]],[("2.02","4.86"),("5","32")])
+        self.assertEqual(result["rejected"],["PRICE"]*6)
+
     def test_ranking(self):
         source = Mock()
         def item(pid, name, price):
@@ -32,6 +56,14 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual([i["id"] for i in result["items"]],["b","a"])
         self.assertCountEqual(result["rejected"],["PRICE","UNRELATED"])
         source.search.assert_called_once_with("desk lamp")
+
+    def test_distant_title_terms_are_not_a_category(self):
+        source=Mock()
+        source.search.return_value=[
+            dict(pid=str(i),nameEn=name,sellPrice="3 -- 7",warehouseInventoryNum=2)
+            for i,name in enumerate(["Under Desk Magnetic Cord Clip Wire Organizer","Bamboo Desktop Drawer Organizer"])]
+        result=select(source,"桌面收纳盒",15,candidates)
+        self.assertEqual([item["id"] for item in result["items"]],["1"])
 
     def test_bounded(self):
         source = Mock()
