@@ -82,6 +82,11 @@ class CopyJobs {
         return json.createObjectNode().put("error",code);
     }
 
+    @GetMapping("/selections")
+    JsonNode selections() {
+        return execute(Map.of("action","selections"));
+    }
+
     @PostMapping("/search")
     JsonNode search(@RequestBody Search input) {
         if (input.keyword()==null || input.keyword().isBlank() || input.keyword().length()>80)

@@ -113,6 +113,15 @@ class Run:
 
 def dispatch(job, settings, execute):
     with connect() as db:
+        if job["action"] == "selections":
+            rows = db.execute("""SELECT r.id::text AS id, payload->>'keyword' AS keyword,
+                payload->'maxUsd' AS "maxUsd", state, attempt, report->>'error' AS error,
+                (SELECT COUNT(*) FROM agent.step WHERE run_id=r.id
+                    AND tool_name='cj_list_http' AND outcome='requested') AS calls
+                FROM agent.run r WHERE kind='selection' AND payload->>'action'='search'
+                    AND payload ? 'keyword' AND payload ? 'maxUsd'
+                ORDER BY (state='running') DESC, created_at DESC LIMIT 20""").fetchall()
+            return {"result":{"items":rows}}
         run = Run(db, job["runId"])
         if job["action"] == "trace":
             return run.trace()

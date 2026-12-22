@@ -12,6 +12,8 @@ const base='http://127.0.0.1:18120'
     const page=await browser.newPage({viewport:{width:390,height:860}})
     page.setDefaultTimeout(90000)
     assert.equal((await (await page.request.get(base+'/api/health')).json()).mode,'test')
+    const api=base+'/api/admin/copy'
+    assert.equal((await page.request.get(api+'/selections')).status(),401)
     await page.goto(base)
     await page.locator('[name=username]').fill('admin')
     await page.locator('[name=password]').fill(password)
@@ -36,7 +38,22 @@ const base='http://127.0.0.1:18120'
       }
       assert.equal(await keyword.inputValue(),query)
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
-      console.log(term,limit,report.result.items.length,response.request().postDataJSON().id)
+      const original=response.request().postDataJSON()
+      const trace=async()=> (await (await page.request.get(api+'/'+original.id+'/trace')).json()).result
+      const before=await trace()
+      assert.equal(before.steps.filter(s=>s.tool==='cj_list_http'&&s.outcome==='requested').length,report.result.keywords.length)
+      await adminClick(page,'选品历史')
+      const entry=page.locator('[data-selection="'+original.id+'"]')
+      await entry.getByText(/CJ 列表请求/).waitFor()
+      await keyword.fill('different query')
+      const restored=page.waitForResponse(api+'/search')
+      await entry.getByRole('button',{name:'查看已保存结果'}).click()
+      const saved=await restored
+      assert.deepEqual(saved.request().postDataJSON(),original)
+      assert.deepEqual((await saved.json()).result,report.result)
+      assert.equal(await keyword.inputValue(),query)
+      assert.deepEqual(await trace(),before)
+      console.log(term,limit,report.result.items.length,original.id,'history PASS')
     }
     await adminClick(page,'退出登录')
   }finally{await browser.close()}

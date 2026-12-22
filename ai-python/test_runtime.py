@@ -95,6 +95,22 @@ os._exit(23)
         tool.assert_not_called()
         self.assertEqual(self.first.read()["state"],"cancelled")
 
+    def test_history(self):
+        from runtime import dispatch
+        key = str(uuid.uuid4())
+        record = Run(self.db, key)
+        record.claim(dict(action="search", runId=key, keyword="desk tray", maxUsd=12))
+        record.step("cj_list_http", "requested")
+        record.finish({"result":{"items":[]}})
+        execute = Mock()
+        rows = dispatch({"action":"selections"}, {}, execute)["result"]["items"]
+        self.assertLessEqual(len(rows), 20)
+        self.assertEqual(next(row for row in rows if row["id"] == key),
+                         dict(id=key, keyword="desk tray", maxUsd=12, state="succeeded",
+                              attempt=1, error=None, calls=1))
+        execute.assert_not_called()
+        self.first.cancel()
+
     def test_selection_link(self):
         key = str(uuid.uuid4())
         selection = Run(self.db,key)

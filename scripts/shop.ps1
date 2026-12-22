@@ -120,7 +120,7 @@ try {
     $info.Environment['EC2_AGENT_SCRIPT']=Join-Path $root 'ai-python/agent.py'
     if ($RecoveryProbe) {
         $info.Environment['EC2_AGENT_SCRIPT']=Join-Path $root 'tests/selection_probe.py'
-        Write-Warning '已启用选品中断演练，指定查询首次保存后将暂停。'
+        Write-Warning '已启用选品中断演练，所有选品查询首次保存后将暂停。'
     }
     $info.Environment['EC2_PYTHON']=$python
     $info.Environment['EC2_ADMIN_HASH']=([Convert]::ToHexString($salt)+':'+[Convert]::ToHexString($hash)).ToLowerInvariant()

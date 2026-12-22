@@ -10,6 +10,18 @@ class AgentTest(unittest.TestCase):
         self.job = dict(pid="sample-lamp", action="copy", live=False)
         self.sample = agent.execute(self.job, {})
 
+    def test_request_audit(self):
+        from unittest.mock import Mock, call
+        run = Mock()
+        with patch("sys.addaudithook") as register, patch("agent.execute"):
+            agent.measured_execute(self.job, {}, run)
+        audit = register.call_args.args[0]
+        for url in (Supplier.base+"product/listV2?keyWord=example", Supplier.base+"authentication/getAccessToken",
+                    "https://apinebula.ai/v1/chat/completions", "https://example.org/product/listV2?"):
+            audit("urllib.Request", (url, None, {"Authorization":"synthetic"}))
+        self.assertEqual(run.step.call_args_list, [call("cj_list_http", "requested"),
+                                                   call("model_http", "requested")])
+
     def test_fixture(self):
         self.assertEqual(self.sample["tokens"], 0)
         self.assertEqual(agent.execute(self.job, {}), self.sample)

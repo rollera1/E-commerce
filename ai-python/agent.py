@@ -149,6 +149,20 @@ def execute(job, settings, run=None):
             "content": validate(content), "steps": ["facts", "generate", "validate"]}
 
 
+def measured_execute(job, settings, run):
+    """工作进程只处理一个任务。仅记录请求类别，不保存地址、参数或请求头。"""
+    def audit(event, args):
+        if event != "urllib.Request":
+            return
+        if args[0].startswith(Supplier.base + "product/listV2?"):
+            run.step("cj_list_http", "requested")
+        elif args[0] == "https://apinebula.ai/v1/chat/completions":
+            run.step("model_http", "requested")
+
+    sys.addaudithook(audit)
+    return execute(job, settings, run)
+
+
 def main():
     started = time.monotonic()
     try:
@@ -164,7 +178,7 @@ def main():
             result = {"result":dispatch(job)}
         elif os.getenv("EC2_WORKER_PASSWORD"):
             from runtime import dispatch
-            result = dispatch(job, config(), execute)
+            result = dispatch(job, config(), measured_execute)
         else:
             result = {"result": execute(job, config())}
     except ExternalError as error:

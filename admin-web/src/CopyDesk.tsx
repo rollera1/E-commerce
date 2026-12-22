@@ -23,6 +23,7 @@ const errors:Record<string,string> = {
   NO_VERIFIED_STOCK:'没有可核验的美国仓现货规格。'
 }
 type Search = {id:string,keyword:string,maxUsd:number}
+type HistoryItem = Search & {state:string,attempt:number,calls:number,error?:string}
 const pendingKey='shop.pendingSelection'
 function pendingSearch():Search|undefined {
   try {
@@ -32,7 +33,7 @@ function pendingSearch():Search|undefined {
   } catch {return undefined}
 }
 type Props = {pendingOnly:boolean,expired:()=>void,created:(id:number)=>void}
-const labels:Record<string,string>={claim:'领取任务',finish:'结束',verify:'核验库存',generate:'生成文案',selection:'选品',running:'运行中',started:'已开始',saved:'已保存',succeeded:'成功',failed:'失败',cancelled:'已取消',cancel:'取消'}
+const labels:Record<string,string>={cj_list_http:'CJ 列表请求',model_http:'模型请求',requested:'发起请求',claim:'领取任务',finish:'结束',verify:'核验库存',generate:'生成文案',selection:'选品',running:'运行中',started:'已开始',saved:'已保存',succeeded:'成功',failed:'失败',cancelled:'已取消',cancel:'取消'}
 const translate=(s:string)=>labels[s]||s
 const states:Record<string,string> = {PENDING:'待审核',REJECTED:'已退回',APPROVED:'已通过',FAILED:'失败',RUNNING:'生成中'}
 
@@ -47,6 +48,9 @@ export default function CopyDesk({expired,created,pendingOnly}:Props) {
   const [trace,setTrace]=useState<{id:string,state:string,attempt:number,steps:{tool:string,outcome:string,ms:number}[]}>()
   const [searching,searchingNow]=useState(false)
   const [unfinished,remember]=useState(pendingSearch)
+  const [history,showHistory]=useState<HistoryItem[]>()
+  const [keyword,setKeyword]=useState(unfinished?.keyword??'')
+  const [limit,setLimit]=useState(String(unfinished?.maxUsd??25))
   const [previous,compare]=useState<Job>()
   const [busy,pending]=useState(false)
   const [message,notify]=useState('')
@@ -102,6 +106,9 @@ export default function CopyDesk({expired,created,pendingOnly}:Props) {
   }
   function search(request:Search) {
     void run(async()=>{
+      showHistory(undefined)
+      setKeyword(request.keyword)
+      setLimit(String(request.maxUsd))
       results([])
       choose(undefined)
       setSelectionId(undefined)
@@ -148,10 +155,23 @@ export default function CopyDesk({expired,created,pendingOnly}:Props) {
         const form=new FormData(e.currentTarget)
         search({id:crypto.randomUUID(),keyword:String(form.get('keyword')).trim(),maxUsd:Number(form.get('maxUsd'))})
       }}>
-        <label>选品需求<input name="keyword" defaultValue={unfinished?.keyword} placeholder="例如：桌面收纳盒，预算 15 美元" required maxLength={80}/></label>
-        <label>最高货源价（美元）<input name="maxUsd" required type="number" min="1" max="100000" defaultValue={unfinished?.maxUsd??25}/></label>
+        <label>选品需求<input name="keyword" value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="例如：桌面收纳盒，预算 15 美元" required maxLength={80}/></label>
+        <label>最高货源价（美元）<input name="maxUsd" required type="number" min="1" max="100000" value={limit} onChange={e=>setLimit(e.target.value)}/></label>
         <button disabled={!!unfinished}>查询 CJ（消耗点数，最多两次）</button>
       </form>
+      <button className="plain" aria-expanded={!!history} onClick={()=>history?showHistory(undefined):
+        run(async()=>showHistory((await api('/selections')).result.items))}>{history?'收起历史':'选品历史'}</button>
+      {history&&<div style={{maxHeight:320,overflow:'auto',overflowWrap:'anywhere'}}>
+        <p>{history.length?'最多显示 20 条，运行中的任务优先。历史结果不代表当前库存。':'暂无选品记录'}</p>
+        {history.map(h=><div key={h.id} data-selection={h.id}>
+          <b>{h.keyword}</b> · {translate(h.state)}
+          <small>任务 {h.id} · 领取 {h.attempt} 次 · {h.calls?'CJ 列表请求 '+h.calls+' 次':'无请求记录'}</small>
+          {h.error&&<p>{errors[h.error]||'任务未完成，请核对服务状态。'}</p>}
+          {['running','succeeded'].includes(h.state)&&<button className="plain" disabled={!!unfinished}
+            onClick={()=>search({id:h.id,keyword:h.keyword,maxUsd:h.maxUsd})}>
+            {h.state==='running'?'继续此任务':'查看已保存结果'}</button>}
+        </div>)}
+      </div>}
       {searching&&<p role="status">正在查询 CJ 美国仓，筛选符合预算的商品…</p>}
       {unfinished&&!searching&&<div>
         <p>上次查询未完成 · {unfinished.keyword} · 上限 ${unfinished.maxUsd}</p>
