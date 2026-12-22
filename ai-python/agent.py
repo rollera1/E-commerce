@@ -83,10 +83,13 @@ def verified(snapshot):
         warehouse = count("cjInventory")
         price = str(variant.get("variantSellPrice") or "")
         if warehouse and re.fullmatch(r"[0-9]{1,7}(?:\.[0-9]{1,2})?", price) and Decimal(price) > 0:
-            name = variant.get("variantNameEn") or variant.get("variantKey")
-            try:
-                label = text(name, 180)
-            except ValueError:
+            for name in (variant.get("variantKey"), variant.get("variantNameEn")):
+                try:
+                    label = text(name, 100)
+                    break
+                except ValueError:
+                    continue
+            else:
                 continue
             variants.append({"vid": vid, "warehouse": warehouse, "factory": count("factoryInventory"),
                              "country": "US", "name": label, "usd": price})

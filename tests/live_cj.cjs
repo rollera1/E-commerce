@@ -10,6 +10,7 @@ const base = 'http://127.0.0.1:18120'
   assert.ok(password)
   const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH})
   try {
+    const query=process.argv[3]==='--review'&&process.argv[4]
     const replay=process.argv[3]==='--replay'
     const page=await browser.newPage({viewport:{width:replay||process.argv[3]==='--publish-journey'?1366:390,height:850}})
     page.setDefaultTimeout(60000)
@@ -27,24 +28,21 @@ const base = 'http://127.0.0.1:18120'
     async function createDraft(revision) {
       const click=name=>adminClick(page,name)
       console.log('editing reviewed copy')
-      const image=await page.evaluate(()=>{
+      const image=await page.evaluate(label=>{
         const c=document.createElement('canvas')
         c.width=c.height=480
         const g=c.getContext('2d')
         g.fillStyle='#334652';g.fillRect(0,0,480,480)
-        g.strokeStyle='#fff';g.lineWidth=16;g.lineCap='round'
-        g.beginPath();g.moveTo(155,375);g.lineTo(325,375)
-        for(const s of [-1,1]) {
-          g.moveTo(240,375);g.bezierCurveTo(240,230,240+s*185,250,240+s*120,126)
-          g.quadraticCurveTo(240+s*65,55,240+s*20,145)
-        }
-        g.stroke();g.fillStyle='#fff';g.font='18px sans-serif'
-        g.textAlign='center';g.fillText('Illustration · Test store',240,442)
+        g.fillStyle='#fff';g.font='22px sans-serif';g.textAlign='center'
+        g.fillText(label,240,240,440)
+        g.fillText('Test store · Sample image',240,442)
         return c.toDataURL().split(',')[1]
-      })
+      },revision.report.result.snapshot.variants[0].name)
       await page.locator('[name=image]').setInputFiles({name:'illustration.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')})
       const variant=revision.report.result.snapshot.variants[0]
-      for(const [key,value] of Object.entries({sku:'TEST-'+revision.id.slice(0,8).toUpperCase()+'-'+variant.vid,label:variant.name,price:'29.95',stock:'2'}))
+      await page.locator('[name=variantId]').selectOption(variant.vid)
+      assert.equal(await page.locator('[name=label]').inputValue(),variant.name)
+      for(const [key,value] of Object.entries({sku:'TEST-'+revision.id.slice(0,8).toUpperCase()+'-'+variant.vid,price:'29.95',stock:String(Math.min(2,variant.warehouse))}))
         await page.locator('[name='+key+']').fill(value)
       console.log('draft fields filled')
       const saved=page.waitForResponse(api+'/'+revision.id+'/draft')
@@ -100,7 +98,7 @@ const base = 'http://127.0.0.1:18120'
         console.log('saved selection and copy PASS')
       }
       await click('返回商品')
-      await page.getByLabel('搜索商品',{exact:true}).fill(product.title)
+      await page.getByLabel('搜索商品',{exact:true}).fill(product.title.slice(0,70))
       await click('搜索')
       await page.locator('button.product').filter({hasText:product.title}).click()
       if(replay){
@@ -125,7 +123,7 @@ const base = 'http://127.0.0.1:18120'
       await page.getByText(withdraw,{exact:true}).waitFor()
       const buyer=await browser.newPage({viewport:{width:390,height:850}})
       await buyer.goto(base+'/shop/index.html')
-      await buyer.locator('[name=q]').fill(product.title)
+      await buyer.locator('[name=q]').fill(product.title.slice(0,70))
       await buyer.getByRole('button',{name:'Search',exact:true}).click()
       await buyer.locator('a.tile[href="/shop/products/'+id+'"]').click()
       await buyer.waitForURL(link)
@@ -214,7 +212,7 @@ const base = 'http://127.0.0.1:18120'
       const approved=rows.find(row=>row.state==='APPROVED'&&row.parent===failed.parent)
       assert.ok(approved)
       await page.locator('[data-task="'+approved.id+'"]').click()
-      await page.getByRole('button',{name:'创建待审草稿'}).waitFor()
+      await page.getByRole('button',{name:'打开商品当前版本'}).waitFor()
       await page.locator('details summary').click()
       await page.getByRole('button',{name:'查看文案步骤'}).click()
       await page.getByText(/生成文案 · 已保存/).waitFor()
@@ -270,16 +268,17 @@ const base = 'http://127.0.0.1:18120'
       return
     }
     await keyword.fill('')
-    await keyword.pressSequentially('white desk lamp under $20',{delay:80})
-    assert.equal(await keyword.inputValue(),'white desk lamp under $20')
+    if(query) await keyword.fill(query)
+    else await keyword.pressSequentially('white desk lamp under $20',{delay:80})
+    assert.equal(await keyword.inputValue(),query||'white desk lamp under $20')
     const response=page.waitForResponse(endpoint,{timeout:165000})
     await page.getByRole('button',{name:/查询 CJ/}).click()
     const report=await (await response).json()
     assert.ok(report.result?.items?.length,report.error||'No matches')
     first=report.result.items[0]
-    assert.equal(Number(report.result.maxUsd),20)
-    assert.match(first.name,/white/i)
-    assert.ok(Number(first.usd)<=20)
+    if(!query) assert.equal(Number(report.result.maxUsd),20)
+    if(!query) assert.match(first.name,/white/i)
+    assert.ok(Number(first.usd)<=Number(report.result.maxUsd))
     const confirm=page.getByRole('button',{name:'确认选品并调用模型'})
     assert.equal(await confirm.count(),0)
     await page.getByText(first.name,{exact:false}).first().click()
@@ -308,7 +307,7 @@ const base = 'http://127.0.0.1:18120'
       if(!resume) {
         await page.getByText(first.name,{exact:false}).first().click()
         initial=await generate('确认选品并调用模型')
-        await page.locator('[name=reason]').fill('Start with USB power. Keep the title under 65 characters.')
+        await page.locator('[name=reason]').fill('Lead with the product type. Keep the title under 65 characters.')
         await click('退回')
       }
       const revision=await generate('调用模型返修')

@@ -37,7 +37,7 @@ class AgentTest(unittest.TestCase):
     def test_supply(self):
         us = dict(countryCode="US",verifiedWarehouse=1,cjInventory=2,factoryInventory=8)
         entry = dict(vid="v1",inventory=[us,dict(us,countryCode="CN"),dict(us,verifiedWarehouse=0)])
-        variant = dict(vid="v1",variantKey="White",variantSellPrice=19.5)
+        variant = dict(vid="v1",variantKey="White",variantNameEn="X"*138,variantSellPrice=19.5)
         snapshot = dict(product=dict(pid="x",productNameEn="Lamp",variants=[variant]),
                         stock=dict(variantInventories=[entry]),captured="synthetic")
         self.assertEqual(agent.verified(snapshot)["variants"][0]["warehouse"],2)

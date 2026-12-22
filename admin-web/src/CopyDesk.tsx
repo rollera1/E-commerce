@@ -1,8 +1,9 @@
 import {useEffect,useState} from 'react'
 
 type Copy = {title:string,description:string,bulletPoints:string[],seoTitle:string,metaDescription:string,tags:string[]}
-type Job = {title?:string,createdAt?:string,baseVersion:number,id:string,pid:string,parent?:string,selectionId?:string,state:string,live:boolean,reason?:string,
-  report?:{error?:string,durationMs:number,result?:{mode:string,tokens:number,content:Copy}}}
+type Supply = {vid:string,name:string,warehouse:number,usd:string}
+type Job = {linked?:{productId:number,version:number,state:string},title?:string,createdAt?:string,baseVersion:number,id:string,pid:string,parent?:string,selectionId?:string,state:string,live:boolean,reason?:string,
+  report?:{error?:string,durationMs:number,result?:{mode:string,tokens:number,content:Copy,snapshot?:{captured:string,variants?:Supply[]}}}}
 type Candidate = {id:string,name:string,usd:string,highUsd?:string,warehouse:number,matches:string[]}
 const errors:Record<string,string> = {
   SELECTION_MISMATCH:'商品或预算与选品记录不符，未调用模型。',
@@ -51,6 +52,9 @@ export default function CopyDesk({expired,created,pendingOnly}:Props) {
   const [message,notify]=useState('')
   const data=job?.report?.result
   const copy=data?.content
+  const [choice,setChoice]=useState<{job:string,vid:string}>()
+  const variants=data?.snapshot?.variants??[]
+  const variant=variants.find(v=>choice?.job===job?.id&&choice?.vid===v.vid)??variants[0]
 
   async function api(path='',body?:unknown) {
     const res=await fetch('/api/admin/copy'+path,{method:body?'POST':'GET',
@@ -213,7 +217,9 @@ export default function CopyDesk({expired,created,pendingOnly}:Props) {
         </form>}
         {job.state==='REJECTED'&&<><p>{job.reason}</p>
           <button onClick={()=>start(job.pid,job.live,job.id)}>{job.live?'调用模型返修':'离线返修'}</button></>}
-        {job.state==='APPROVED'&&<form onSubmit={e=>{
+        {job.linked&&<div><p>已创建商品 #{job.linked.productId} · 版本 {job.linked.version}</p>
+          <button onClick={()=>created(job.linked!.productId)}>打开商品当前版本</button></div>}
+        {job.state==='APPROVED'&&!job.linked&&<form onSubmit={e=>{
           e.preventDefault()
           const form=new FormData(e.currentTarget)
           void run(async()=>{
@@ -225,18 +231,25 @@ export default function CopyDesk({expired,created,pendingOnly}:Props) {
               reader.onerror=()=>fail(Error('图片读取失败'))
               reader.readAsDataURL(file)
             })
-            const result=await api('/'+job.id+'/draft',{image,baseVersion:Number(form.get('baseVersion')),
+            const result=await api('/'+job.id+'/draft',{image,variantId:variant?.vid,baseVersion:Number(form.get('baseVersion')),
               variants:[{sku:form.get('sku'),label:form.get('label'),stock:Number(form.get('stock')),price:form.get('price')}]})
             created(result.id)
           })
         }}>
+          {variant&&<label>选择美国仓规格
+            <select name="variantId" style={{width:'100%'}} value={variant.vid}
+              onChange={e=>setChoice({job:job.id,vid:e.target.value})}>
+              {variants.map(v=><option key={v.vid} value={v.vid}>{v.name} · USD {v.usd} · 库存 {v.warehouse}</option>)}
+            </select>
+            <small>选品核验时间 {data?.snapshot?.captured}，库存上限按当时数据计算。</small>
+          </label>}
           <label>主图 PNG<input required type="file" name="image" accept="image/png"/></label>
-          <label>原商品版本（首次填 0）<input required type="number" name="baseVersion" min="0" defaultValue={job.baseVersion}/></label>
+          <label>原商品版本<input readOnly required type="number" name="baseVersion" min="0" defaultValue={job.baseVersion}/></label>
           <label>SKU<small>最多 64 位，仅限大写字母、数字、短横线和下划线</small>
             <input name="sku" required maxLength={64} pattern="[A-Z0-9_\-]+"
-              onChange={e=>{e.currentTarget.value=e.currentTarget.value.toUpperCase()}}/></label><label>规格<input name="label" required/></label>
+              onChange={e=>{e.currentTarget.value=e.currentTarget.value.toUpperCase()}}/></label><label>规格<input key={variant?.vid} name="label" required readOnly={!!variant} defaultValue={variant?.name}/></label>
           <label>售价 USD<input name="price" type="number" min=".01" step=".01" required/></label>
-          <label>在库<input name="stock" type="number" min="0" required/></label>
+          <label>在库<input key={variant?.vid} name="stock" type="number" min={variant?1:0} max={variant?.warehouse} required/></label>
           <button>创建待审草稿</button>
         </form>}
       </div>}

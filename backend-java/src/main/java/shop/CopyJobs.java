@@ -32,7 +32,7 @@ class CopyJobs {
 
     record Start(UUID id, String pid, UUID parent, Boolean live, java.math.BigDecimal maxUsd, UUID selectionId) {}
     record Review(boolean approve, String reason) {}
-    record Handoff(int baseVersion, byte[] image, List<Draft.Variant> variants) {}
+    record Handoff(String variantId, int baseVersion, byte[] image, List<Draft.Variant> variants) {}
     record Search(String keyword, int maxUsd, UUID id) {}
 
     JsonNode execute(Map<String,Object> input) {
@@ -110,6 +110,11 @@ class CopyJobs {
         if (rows.isEmpty()) throw new ResponseStatusException(NOT_FOUND);
         var job = rows.getFirst();
         if (job.get("report") instanceof String text) job.put("report",json.readTree(text));
+        var linked=db.queryForList("""
+                SELECT product_id AS productId,version,state FROM product_revision
+                WHERE generation_key=? AND product_id=(SELECT id FROM product WHERE source_key=?)
+                """,id.toString(),"agent:"+job.get("pid"));
+        if (!linked.isEmpty()) job.put("linked",linked.getFirst());
         job.put("baseVersion",db.queryForObject("SELECT COALESCE(MAX(latest),0) FROM product WHERE source_key=?",
                 Integer.class,"agent:"+job.get("pid")));
         return job;
@@ -207,9 +212,27 @@ class CopyJobs {
     Catalog.Version draft(@PathVariable UUID id,@RequestBody Handoff input) {
         var job = read(id);
         if (!"APPROVED".equals(job.get("state"))) throw new ResponseStatusException(CONFLICT);
-        var copy = ((JsonNode)job.get("report")).path("result").path("content");
+        var result = ((JsonNode)job.get("report")).path("result");
+        var copy = result.path("content");
+        if (!"sample-lamp".equals(job.get("pid"))) {
+            verifyVariant(result.path("snapshot"),input);
+        }
         return catalog.create(new Draft("agent:"+job.get("pid"),id.toString(),input.baseVersion(),"USD",
                 copy.path("title").asString(),copy.path("description").asString(),input.image(),input.variants()));
+    }
+
+    static void verifyVariant(JsonNode facts,Handoff input) {
+        if (input.variants()==null || input.variants().size()!=1 || input.variantId()==null)
+            throw new ResponseStatusException(BAD_REQUEST);
+        var selected=input.variants().getFirst();
+        for (var variant:facts.path("variants")) {
+            if (selected!=null && input.variantId().equals(variant.path("vid").asString())
+                    && "US".equals(variant.path("country").asString())
+                    && variant.path("name").asString().equals(selected.label())
+                    && selected.stock()!=null && selected.stock()>0
+                    && selected.stock()<=variant.path("warehouse").asInt(0)) return;
+        }
+        throw new ResponseStatusException(BAD_REQUEST);
     }
 
     @org.springframework.scheduling.annotation.Scheduled(fixedDelay=60000,initialDelay=60000)
