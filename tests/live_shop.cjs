@@ -139,7 +139,7 @@ async function check(browser,width,password) {
       }
       await ask('Where is my order?')
       await chat.getByText(/Please include the order number/).waitFor()
-      await ask('Where is my order #'+id+'?')
+      await ask('#'+id)
       if(user===buyer) await chat.getByText('Order #'+id+' is paid.',{exact:false}).waitFor()
       else {
         await chat.getByText(/couldn't find that order/).waitFor()

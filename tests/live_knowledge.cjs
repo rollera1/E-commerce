@@ -21,11 +21,12 @@ const headers={Origin:base,'X-Shop-Request':'1'}
     await page.getByRole('heading',{name:'商品',exact:true}).waitFor()
     const key=randomBytes(8).toString('hex').toUpperCase()
     const note='USB power only.'
+    const oldVersion=await browser.newPage()
     let route
     for(const version of [1,2]) {
       const title='Lamp '+key+' v'+version
       const draft={sourceKey:key,generationKey:key+version,baseVersion:version-1,currency:'USD',
-        title,description:'Desk lamp model '+version,
+        title,description:'The base is black. The shade is white. The base is steel. The shade is glass. Desk lamp model '+version,
         image:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
         variants:[{sku:key,label:'White',price:'9.95',stock:3}]}
       const response=await page.request.post(catalog,{headers,data:draft})
@@ -49,14 +50,25 @@ const headers={Origin:base,'X-Shop-Request':'1'}
       }
       assert.equal(await page.locator('[name=note]').inputValue(),note)
       assert.equal((await (await buyer.request.get(base+'/api/store/products/'+id)).json()).title,title)
+      if(version===1){
+        await login(oldVersion,base+'/shop/products/'+id)
+        await oldVersion.getByLabel('Your question').fill('What color is the base?')
+        await oldVersion.getByRole('button',{name:'Send',exact:true}).click()
+        await oldVersion.getByText(/The base is black/).filter({hasText:/Source:/}).first().waitFor()
+      }else{
+        await oldVersion.getByLabel('Your question').fill('What is it made of?')
+        await oldVersion.getByRole('button',{name:'Send',exact:true}).click()
+        await oldVersion.getByText(/Refresh to check/).waitFor()
+        console.log('replaced version handoff PASS')
+      }
       console.log('version',version,'PASS')
     }
     const productId=route.split('/').at(-2)
     const support=base+'/api/buyer/support/'+productId
     const productUrl=base+'/shop/products/'+productId
     assert.equal((await buyer.request.get(support)).status(),401)
-    async function login(tab) {
-      await tab.goto(productUrl)
+    async function login(tab,url=productUrl) {
+      await tab.goto(url)
       const press=name=>tab.getByRole('button',{name,exact:true}).click()
       await press('Sign in for product support')
       await press('Create an account')
@@ -91,7 +103,15 @@ const headers={Origin:base,'X-Shop-Request':'1'}
     await other.getByLabel('Your question').fill('What power does it have?')
     await other.getByRole('button',{name:'Send',exact:true}).click()
     await other.getByText(/Source: Merchant note/).waitFor()
-    await ask('Is it waterproof?')
+    await ask('What color is the shade?')
+    await ask('What is it made of?')
+    const latest=async()=> (await (await buyer.request.get(support)).json()).messages.at(-1)
+    assert.equal((await latest()).body,'The shade is glass.')
+    await ask('What color is the base?')
+    await ask('What is it made of?')
+    assert.equal((await latest()).body,'The base is steel.')
+    console.log('different referents PASS')
+    await ask('Is the base waterproof?')
     await buyer.getByText(/Refresh to check/).waitFor()
     const waiting=await (await buyer.request.get(support)).json()
     assert.equal(waiting.state,'WAITING')
@@ -105,7 +125,7 @@ const headers={Origin:base,'X-Shop-Request':'1'}
     assert.equal((await page.request.post(admin+'/reply',{headers,data:sample})).status(),409)
     await click('客服会话')
     await page.locator('[data-thread="'+waiting.id+'"]').click()
-    await page.getByText(/Is it waterproof/).waitFor()
+    await page.getByText(/Is the base waterproof/).waitFor()
     await click('接管会话')
     await page.getByLabel('英文回复').fill(message)
     await buyer.context().setOffline(true)

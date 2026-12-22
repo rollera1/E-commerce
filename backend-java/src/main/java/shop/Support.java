@@ -132,7 +132,7 @@ class Support {
     }
 
     private static final java.util.regex.Pattern ORDER_QUERY = java.util.regex.Pattern.compile(
-            "(?i)(?:where is (?:my )?order|(?:what(?:'s| is) (?:the )?status of (?:my )?)?order(?: status)?)"
+            "(?i)(?:where(?: is|'s) (?:my |the )?order|track (?:my )?order|(?:my )?order status|(?:what(?:'s| is) (?:the )?status of (?:my )?)?order(?: status)?)"
             + "(?:\\s*#?([1-9][0-9]{0,14}))?\\s*[?.]?");
 
     static String orderNumber(String question) {
@@ -140,8 +140,27 @@ class Support {
         return match.matches() ? java.util.Objects.toString(match.group(1),"") : null;
     }
 
+    private static final String ASK_NUMBER = "Please include the order number, for example: Where is my order #123?";
+
+    private Map<String,Object> previous(String thread) {
+        var turns=db.queryForList("""
+                SELECT a.id,a.body AS answer,a.evidence,q.body AS question
+                FROM support_message a JOIN support_message q
+                ON q.thread_id=a.thread_id AND q.request_id=a.request_id AND q.sender='BUYER'
+                WHERE a.thread_id=? AND a.sender='BOT' ORDER BY a.id DESC LIMIT 1
+                """,thread);
+        return turns.isEmpty()?Map.of():turns.getFirst();
+    }
+
+    static String lookup(String text, Object previousAnswer) {
+        String clean=text.strip();
+        if (ASK_NUMBER.equals(previousAnswer) && clean.matches("#?[1-9][0-9]{0,14}"))
+            return clean.replace("#","");
+        return orderNumber(clean);
+    }
+
     private String orderAnswer(long buyer,String number) {
-        if (number.isEmpty()) return "Please include the order number, for example: Where is my order #123?";
+        if (number.isEmpty()) return ASK_NUMBER;
         var orders=db.queryForList("SELECT status FROM shop_order WHERE buyer_id=? AND id=?",
                 String.class,buyer,Long.parseLong(number));
         if (orders.isEmpty()) return "I couldn't find that order in your account. Check the number in Orders.";
@@ -157,20 +176,30 @@ class Support {
             return history(buyer,product);
         if (existing.isEmpty() && db.queryForList("SELECT id FROM product WHERE id=? AND published IS NOT NULL",product).isEmpty())
             throw new ResponseStatusException(NOT_FOUND);
-        String number=orderNumber(input.text());
+        var last=existing.isEmpty()?Map.<String,Object>of():previous((String)existing.getFirst().get("id"));
+        String number=lookup(input.text(),last.get("answer"));
         JsonNode response=null;
         int version=0;
+        int revision=0;
         if (number==null && (existing.isEmpty() || "BOT".equals(existing.getFirst().get("state")))) {
             try {
                 var facts=knowledge.read(product);
                 version=facts.path("version").asInt(0);
-                response=worker.execute(Map.of("action","answer","question",input.text(),"knowledge",facts)).path("result");
+                revision=facts.path("revision").asInt(0);
+                String suffix=" · Product "+product+" · v"+version+" · r"+revision;
+                Map<String,Object> context=Map.of();
+                if (last.get("evidence") instanceof String citation)
+                    context=Map.of("question",last.get("question"),"answer",last.get("answer"),
+                            "stale",!citation.endsWith(suffix));
+                response=worker.execute(Map.of("action","answer","question",input.text(),
+                        "previous",context,"knowledge",facts)).path("result");
             } catch (ResponseStatusException error) {
                 if (error.getStatusCode()!=SERVICE_UNAVAILABLE) throw error;
             }
         }
         var reply=response;
         int expected=version;
+        int expectedRevision=revision;
         return tx.execute(status->{
             db.update("""
                     INSERT INTO support_thread(id,buyer_id,product_id) VALUES(?,?,?)
@@ -180,6 +209,9 @@ class Support {
                     buyer,product);
             String thread=(String)row.get("id");
             if (repeated(thread,input,"BUYER")) return conversation(row);
+            if ("BOT".equals(row.get("state")) &&
+                    !java.util.Objects.equals(previous(thread).get("id"),last.get("id")))
+                throw new ResponseStatusException(CONFLICT);
             send(thread,input.id(),"BUYER",input.text(),null);
             if ("BOT".equals(row.get("state"))) {
                 boolean grounded=reply!=null && reply.has("answer") && expected>0 &&
@@ -188,7 +220,7 @@ class Support {
                     send(thread,input.id(),"BOT",orderAnswer(buyer,number),null);
                 } else if (grounded) {
                     send(thread,input.id(),"BOT",reply.path("answer").asString(),
-                            reply.path("source").asString()+" · Product "+product+" · v"+expected);
+                            reply.path("source").asString()+" · Product "+product+" · v"+expected+" · r"+expectedRevision);
                 } else {
                     send(thread,input.id(),"BOT","I can't verify that from the current listing. I've sent your question to the store team.",null);
                     row.put("state","WAITING");
