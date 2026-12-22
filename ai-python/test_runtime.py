@@ -38,6 +38,25 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(Run(self.db,self.key).claim(dict(self.job,pid="other")),{"error":"REQUEST_CONFLICT"})
         tool.assert_called_once()
 
+    def test_concurrent_resume(self):
+        """同一过期任务并发恢复时，只有一个实例能够重新领取。"""
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        self.expire()
+        gate = Barrier(2)
+
+        def compete():
+            with connect() as db:
+                gate.wait(timeout=15)
+                return Run(db, self.key).claim(self.job)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            futures = [pool.submit(compete) for _ in range(2)]
+            results = [future.result(timeout=30) for future in futures]
+        self.assertCountEqual(results, [None, {"error": "IN_PROGRESS"}])
+        self.assertEqual(self.first.read()["attempt"], 2)
+        self.first.cancel()
+
     def test_unknown_charge(self):
         with self.assertRaises(InterruptedError):
             self.first.invoke("generate",Mock(side_effect=InterruptedError()))

@@ -3,9 +3,11 @@ param(
     [ValidateSet('start','stop','status','copy-password')][string]$Action='status',
     [ValidateSet('preview','test')][string]$Mode='preview',
     [string]$JavaHome=$env:EC2_JAVA_HOME,
-    [string]$SshHost=$env:EC2_SSH_HOST
+    [string]$SshHost=$env:EC2_SSH_HOST,
+    [switch]$RecoveryProbe
 )
 $ErrorActionPreference='Stop'
+if ($RecoveryProbe -and $Mode -ne 'test') {throw '故障演练只允许隔离测试环境'}
 $root=Split-Path $PSScriptRoot
 $runtime=Join-Path $root '.runtime'
 $lock=Join-Path $runtime 'service.lock'
@@ -116,6 +118,10 @@ try {
     $info.Environment['EC2_MODE']=$Mode
     $info.Environment['EC2_WORKER_PASSWORD']=$workerPassword
     $info.Environment['EC2_AGENT_SCRIPT']=Join-Path $root 'ai-python/agent.py'
+    if ($RecoveryProbe) {
+        $info.Environment['EC2_AGENT_SCRIPT']=Join-Path $root 'tests/selection_probe.py'
+        Write-Warning '已启用选品中断演练，指定查询首次保存后将暂停。'
+    }
     $info.Environment['EC2_PYTHON']=$python
     $info.Environment['EC2_ADMIN_HASH']=([Convert]::ToHexString($salt)+':'+[Convert]::ToHexString($hash)).ToLowerInvariant()
     $dbKey=if ($Mode -eq 'test') {'EC2_SHOP_DB_PASSWORD'} else {'EC2_PREVIEW_DB_PASSWORD'}
