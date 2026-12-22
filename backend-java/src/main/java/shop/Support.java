@@ -131,6 +131,23 @@ class Support {
         });
     }
 
+    private static final java.util.regex.Pattern ORDER_QUERY = java.util.regex.Pattern.compile(
+            "(?i)(?:where is (?:my )?order|(?:what(?:'s| is) (?:the )?status of (?:my )?)?order(?: status)?)"
+            + "(?:\\s*#?([1-9][0-9]{0,14}))?\\s*[?.]?");
+
+    static String orderNumber(String question) {
+        var match=ORDER_QUERY.matcher(question.strip());
+        return match.matches() ? java.util.Objects.toString(match.group(1),"") : null;
+    }
+
+    private String orderAnswer(long buyer,String number) {
+        if (number.isEmpty()) return "Please include the order number, for example: Where is my order #123?";
+        var orders=db.queryForList("SELECT status FROM shop_order WHERE buyer_id=? AND id=?",
+                String.class,buyer,Long.parseLong(number));
+        if (orders.isEmpty()) return "I couldn't find that order in your account. Check the number in Orders.";
+        return "Order #"+number+" is "+orders.getFirst().toLowerCase(java.util.Locale.ROOT)+".";
+    }
+
     @PostMapping("/api/buyer/support/{product}")
     Map<String,Object> ask(@PathVariable long product,@RequestBody Message input,HttpServletRequest request) {
         long buyer=buyers.require(request);
@@ -140,9 +157,10 @@ class Support {
             return history(buyer,product);
         if (existing.isEmpty() && db.queryForList("SELECT id FROM product WHERE id=? AND published IS NOT NULL",product).isEmpty())
             throw new ResponseStatusException(NOT_FOUND);
+        String number=orderNumber(input.text());
         JsonNode response=null;
         int version=0;
-        if (existing.isEmpty() || "BOT".equals(existing.getFirst().get("state"))) {
+        if (number==null && (existing.isEmpty() || "BOT".equals(existing.getFirst().get("state")))) {
             try {
                 var facts=knowledge.read(product);
                 version=facts.path("version").asInt(0);
@@ -166,7 +184,9 @@ class Support {
             if ("BOT".equals(row.get("state"))) {
                 boolean grounded=reply!=null && reply.has("answer") && expected>0 &&
                         !db.queryForList("SELECT id FROM product WHERE id=? AND published=? FOR SHARE",product,expected).isEmpty();
-                if (grounded) {
+                if (number!=null) {
+                    send(thread,input.id(),"BOT",orderAnswer(buyer,number),null);
+                } else if (grounded) {
                     send(thread,input.id(),"BOT",reply.path("answer").asString(),
                             reply.path("source").asString()+" · Product "+product+" · v"+expected);
                 } else {

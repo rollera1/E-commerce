@@ -24,7 +24,7 @@ const orderOwners=[]
 async function check(browser,width,password) {
   const viewport={width,height:850}
   const admin=await browser.newPage({viewport})
-  const buyer=await browser.newPage({viewport})
+  const buyer=await (await browser.newContext({viewport})).newPage()
   for(const page of [admin,buyer]) page.setDefaultTimeout(60000)
   const errors=[]
   for(const page of [admin,buyer]) page.on('pageerror',e=>errors.push(e.message))
@@ -95,6 +95,7 @@ async function check(browser,width,password) {
     await buyer.getByText('$12.25',{exact:true}).waitFor()
     await buyer.getByText('Forest green',{exact:true}).waitFor()
     await fit(buyer)
+    const productUrl=buyer.url()
     await button(buyer,'Add to bag')
     await button(buyer,'Add a shipping address')
     await fill(buyer,{recipient:'Test Buyer',street:'1 Sample Street',city:'Demo',state:'MA',zip:'01234'})
@@ -120,7 +121,7 @@ async function check(browser,width,password) {
     await fit(buyer)
     if(process.argv.includes('--capture'))await buyer.screenshot({path:'.runtime/order-buyer-'+width+'.png'})
     assert.equal((await buyer.request.get(base+'/api/admin/orders/'+id)).status(),401)
-    const other=await browser.newPage({viewport})
+    const other=await (await browser.newContext({viewport})).newPage()
     await other.goto(base+'/shop/index.html')
     await loginBuyer(other)
     await button(other,'Orders')
@@ -128,6 +129,25 @@ async function check(browser,width,password) {
     assert.equal((await other.request.get(base+'/api/buyer/orders/'+id)).status(),404)
     assert.equal((await other.request.get(base+'/api/buyer/support/orders/'+id)).status(),404)
     assert.deepEqual(await (await other.request.get(base+'/api/buyer/orders?number='+id)).json(),[])
+    for(const user of [buyer,other]) {
+      const chat=await user.context().newPage()
+      await chat.goto(productUrl)
+      await button(chat,'Ask about this item')
+      const ask=async question=>{
+        await chat.getByLabel('Your question').pressSequentially(question,{delay:35})
+        await button(chat,'Send')
+      }
+      await ask('Where is my order?')
+      await chat.getByText(/Please include the order number/).waitFor()
+      await ask('Where is my order #'+id+'?')
+      if(user===buyer) await chat.getByText('Order #'+id+' is paid.',{exact:false}).waitFor()
+      else {
+        await chat.getByText(/couldn't find that order/).waitFor()
+        assert.equal(await chat.getByText(/is paid/).count(),0)
+      }
+      await chat.close()
+    }
+    console.log('typed order status and ownership PASS')
     await button(other,'Account')
     await button(other,'Sign out')
     await other.close()

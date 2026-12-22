@@ -54,7 +54,7 @@ export default function Support({product,api}:Props) {
         {m.evidence&&<small>Source: {m.evidence}</small>}</p>)}</div>
       {thread.state!=='BOT'&&<p>Sent to the store team. Refresh to check for a reply.</p>}
       <form onSubmit={e=>{e.preventDefault();void update(true)}}>
-        <label>Your question<input required maxLength={600} disabled={busy} value={text}
+        <label>Your question<input placeholder="Ask about this item or order #123" required maxLength={600} disabled={busy} value={text}
           onChange={e=>{setText(e.target.value);newId(crypto.randomUUID())}}/></label>
         <button disabled={busy||!text.trim()} className="solid">Send</button>
       </form>
