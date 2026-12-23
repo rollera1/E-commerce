@@ -39,6 +39,24 @@ def validate(content):
     return result
 
 
+def check_revision(content, revision):
+    """识别无实质变化的返修和明确的标题长度要求，其他意见由商家判断。"""
+    def normalized(entry):
+        values = entry if isinstance(entry, list) else [entry]
+        return [" ".join(v.casefold().split()) for v in values]
+
+    if all(normalized(content[k]) == normalized(revision["previous"][k]) for k in content):
+        raise ExternalError("REVISION_UNCHANGED")
+    pattern = (r"(?i)(?P<seo>seo\s*)?(?:title|标题)\s*(?:must be\s*)?"
+               r"(?P<op>under|at most|no more than|不超过|最多|少于)\s*"
+               r"(?P<n>\d{1,3})\s*(?:characters?|chars?|个?字符)")
+    for m in re.finditer(pattern,revision["reason"]):
+        key = "seoTitle" if m["seo"] else "title"
+        limit = int(m["n"]) - int(m["op"].lower() in {"under","少于"})
+        if len(content[key]) > limit:
+            raise ExternalError("REVISION_LENGTH")
+
+
 def candidates(rows, ceiling):
     accepted, rejected = [], []
     for row in rows:
@@ -140,6 +158,8 @@ def execute(job, settings, run=None):
     if job["live"] is True:
         revision = {"reason": feedback, "previous": validate(job["previous"])} if feedback else ""
         content, tokens = invoke("generate", lambda: generate(settings, facts, revision))
+        if revision:
+            check_revision(validate(content), revision)
         mode = "MODEL"
     elif job["live"] is False and facts == SAMPLE:
         title = facts["name"]

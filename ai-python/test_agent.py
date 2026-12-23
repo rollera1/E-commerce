@@ -34,10 +34,21 @@ class AgentTest(unittest.TestCase):
 
     def test_parent(self):
         previous = self.sample["content"]
-        with patch("agent.generate",return_value=(previous, 123)) as model:
+        with patch("agent.generate",return_value=(dict(previous,title="LED Lamp"), 123)) as model:
             result = agent.execute(dict(self.job,live=True,previous=previous,feedback="shorter"), {})
             self.assertEqual(model.call_args.args[2], {"reason":"shorter","previous":previous})
             self.assertEqual(result["tokens"], 123)
+
+    def test_revision_quality(self):
+        old=self.sample["content"]
+        for reason,changes,error in [
+                ("shorter",dict(title="  "+old["title"].upper()),"REVISION_UNCHANGED"),
+                ("title under 8 characters",dict(title="LED Lamp"),"REVISION_LENGTH"),
+                ("SEO 标题不超过 5 个字符",dict(title="Lamp"),"REVISION_LENGTH")]:
+            with patch("agent.generate",return_value=(old|changes, 120)):
+                with self.assertRaisesRegex(ExternalError,error):
+                    agent.execute(dict(self.job,live=True,previous=old,feedback=reason),{})
+        agent.check_revision(dict(old,title="LED Lamp"),dict(previous=old,reason="title at most 8 chars"))
 
     def test_candidates(self):
         row = dict(pid="x",nameEn="Lamp",sellPrice="9.99",warehouseInventoryNum=1)

@@ -313,6 +313,7 @@ const base = 'http://127.0.0.1:18120'
       const revision=await generate('调用模型返修')
       assert.equal(revision.parent,initial.id)
       if(!resume) {
+        assert.ok(revision.report.result.content.title.length<65)
         assert.ok(initial.selectionId)
         assert.equal(revision.selectionId,initial.selectionId)
         await page.locator('details summary').click()
