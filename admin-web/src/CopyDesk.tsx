@@ -140,7 +140,7 @@ export default function CopyDesk({expired,created,pendingOnly}:Props) {
       searchingNow(true)
       try {
         const response=await api('/search',request)
-        if(['IN_PROGRESS','UNAVAILABLE','WORKER_FAILED','INTERRUPTED'].includes(response.error)) {
+        if(['IN_PROGRESS','UNAVAILABLE','WORKER_FAILED','WORKER_TIMEOUT','INTERRUPTED'].includes(response.error)) {
           notify('任务尚未返回结果，请稍后继续原任务。')
           return
         }

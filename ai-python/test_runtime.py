@@ -57,6 +57,34 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(self.first.read()["attempt"], 2)
         self.first.cancel()
 
+    def test_verify_saved_before_generation(self):
+        from runtime import dispatch
+        verify = Mock(return_value={"variants":[{"warehouse":8}]})
+        generate = Mock(return_value={"title":"Desk tray"})
+        self.first.invoke("verify",verify)
+        self.expire()
+
+        def execute(job, settings, run):
+            run.invoke("verify",verify)
+            return run.invoke("generate",generate)
+
+        result=dispatch(self.job,{},execute)
+        self.assertEqual(result,{"result":{"title":"Desk tray"}})
+        self.assertEqual(dispatch(self.job,{},execute),result)
+        verify.assert_called_once()
+        generate.assert_called_once()
+
+    def test_timeout_is_not_replayed(self):
+        from runtime import dispatch
+        self.expire()
+        tool = Mock(side_effect=ExternalError("TIMEOUT"))
+        def execute(job, settings, run):
+            return run.invoke("generate",tool)
+        for _ in range(2):
+            self.assertEqual(dispatch(self.job,{},execute),{"error":"TIMEOUT"})
+        self.assertEqual(self.first.read()["state"],"failed")
+        tool.assert_called_once()
+
     def test_unknown_charge(self):
         with self.assertRaises(InterruptedError):
             self.first.invoke("generate",Mock(side_effect=InterruptedError()))

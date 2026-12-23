@@ -62,7 +62,7 @@ class CopyJobs {
             try (var stdin = worker.getOutputStream()) {
                 stdin.write(json.writeValueAsBytes(input));
             }
-            if (!worker.waitFor(155, TimeUnit.SECONDS)) return error("TIMEOUT");
+            if (!worker.waitFor(155, TimeUnit.SECONDS)) return error("WORKER_TIMEOUT");
             byte[] bytes = output.get(3, TimeUnit.SECONDS);
             if (worker.exitValue()!=0 || bytes.length>maxBytes) return error("WORKER_FAILED");
             var report = json.readTree(bytes);
@@ -184,10 +184,14 @@ class CopyJobs {
         return saved==null ? null : json.readTree(saved);
     }
 
+    static boolean awaitingWorker(String error) {
+        return List.of("IN_PROGRESS","UNAVAILABLE","INTERRUPTED","WORKER_FAILED","WORKER_TIMEOUT").contains(error);
+    }
+
     private Map<String,Object> store(UUID id, JsonNode report) {
         String error=report.path("error").asString("");
         if (System.getenv("EC2_WORKER_PASSWORD")!=null &&
-                List.of("IN_PROGRESS","UNAVAILABLE","INTERRUPTED","WORKER_FAILED","TIMEOUT").contains(error))
+                awaitingWorker(error))
             return read(id);
         String state = report.path("result").path("content").isObject() ? "PENDING" : "FAILED";
         db.update("UPDATE copy_job SET state=?,report=? WHERE id=? AND state='RUNNING'",

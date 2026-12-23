@@ -298,6 +298,21 @@ const base = 'http://127.0.0.1:18120'
       await page.getByText(/请改用英文商品词/).waitFor()
       assert.equal(await page.getByText('继续原任务').count(),0)
       console.log('lost response recovered',lost.id)
+      // 另测工作进程超时的前端处理，实际请求已在任务库中完成。
+      await page.route(endpoint,async route=>{
+        lost=route.request().postDataJSON()
+        assert.equal((await (await route.fetch()).json()).error,'REFINE_QUERY')
+        await route.fulfill({json:{error:'WORKER_TIMEOUT'}})
+      },{times:1})
+      await page.getByRole('button',{name:/查询 CJ/}).click()
+      await page.getByText(/任务尚未返回结果/).waitFor()
+      const resumed=page.waitForResponse(endpoint)
+      await adminClick(page,'继续原任务')
+      const replayed=await resumed
+      assert.deepEqual(replayed.request().postDataJSON(),lost)
+      assert.equal((await replayed.json()).error,'REFINE_QUERY')
+      await page.getByText(/请改用英文商品词/).waitFor()
+      console.log('worker timeout UI PASS')
       return
     }
     await keyword.fill('')

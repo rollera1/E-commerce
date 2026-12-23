@@ -12,6 +12,14 @@ class SupplyHandoffTest {
     }
 
     @Test
+    void providerTimeoutIsTerminalWhileWorkerTimeoutNeedsReconciliation() {
+        assertFalse(CopyJobs.awaitingWorker("TIMEOUT"));
+        assertFalse(CopyJobs.awaitingWorker("CHECK_EXTERNAL"));
+        assertTrue(CopyJobs.awaitingWorker("WORKER_TIMEOUT"));
+        assertTrue(CopyJobs.awaitingWorker("IN_PROGRESS"));
+    }
+
+    @Test
     void acceptsOnlyMatchingUsVariantWithinVerifiedInventory() {
         var snapshot=new ObjectMapper().readTree("""
                 {"variants":[{"vid":"a","name":"Oak","warehouse":2,"country":"US"},
