@@ -192,6 +192,7 @@ function Store() {
   const filtered=!!(query||options.category||options.available||options.sort!=='featured')
   const home=panel==='shop'&&!filtered&&page===0&&items.length>0
   useEffect(()=>{window.scrollTo(0,0)},[panel,query,page,options.category])
+  const unavailable=cart.items.some(l=>l.available<l.quantity)
   const signup = panel==='register'
   return <fieldset disabled={busy} className={home?'home':''}>
     <div className="banner">U.S. storefront &nbsp; · &nbsp; Demo checkout only</div>
@@ -272,12 +273,15 @@ function Store() {
       {panel==='cart' && <><h1>Your bag</h1>
         {!cart.items.length&&<p>Your bag is empty.</p>}
         {cart.items.map(l=><div className="line" key={l.sku}>
-          <b>{l.title||l.sku} {l.label}</b>
+          <b>{l.title||l.sku} <small>{l.label}</small>
+            {l.quantity>l.available&&<small className="stockWarning">{l.available?'Only '+l.available+' left. Reduce quantity to continue.':'Out of stock. Remove this item to continue.'}</small>}</b>
           <span>{l.available<l.quantity?'Unavailable':usd(l.quantity*l.priceMinor)}</span>
-          <nav><button aria-label="Decrease" disabled={l.quantity===1} onClick={()=>number(l.sku,l.quantity-1)}>−</button>
+          <nav><button aria-label="Decrease" disabled={l.quantity===1||!l.available} onClick={()=>number(l.sku,Math.min(l.available,l.quantity-1))}>−</button>
             {l.quantity}<button aria-label="Increase" disabled={l.quantity>=Math.min(99,l.available)} onClick={()=>number(l.sku,l.quantity+1)}>+</button>
             <button onClick={()=>number(l.sku,0)}>Remove</button></nav></div>)}
-        {!!cart.items.length && <Checkout key={cart.version} version={cart.version} addresses={addresses}
+        {unavailable&&<button className="refreshBag" onClick={()=>open('cart')}>Refresh availability</button>}
+        {!!cart.items.length&&!unavailable&&<div className="bagTotal"><b>Subtotal</b><strong>{usd(cart.items.reduce((sum,l)=>sum+l.priceMinor*l.quantity,0))}</strong></div>}
+        {!!cart.items.length&&!unavailable && <Checkout key={cart.version} version={cart.version} addresses={addresses}
           usd={usd} api={api} run={run} manage={()=>open('addresses')} done={showOrders}/>}
         <button onClick={()=>open('shop')}>Continue shopping</button></>}
       {panel==='orders' && <><h1>Your orders</h1>

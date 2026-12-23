@@ -54,6 +54,14 @@ const base='http://127.0.0.1:18120'
       assert.deepEqual((await saved.json()).result,report.result)
       assert.equal(await keyword.inputValue(),query)
       assert.deepEqual(await trace(),before)
+      if(report.result.items.length){
+        await page.getByText(report.result.items[0].name,{exact:false}).first().click()
+        const confirm=page.getByRole('button',{name:'确认选品并调用模型'})
+        await confirm.waitFor()
+        await page.locator('[name=maxUsd]').fill('2')
+        await page.getByText(/条件已更改/).waitFor()
+        assert.equal(await confirm.count(),0)
+      }
       console.log(term,limit,report.result.items.length,original.id,'history PASS')
     }
     await adminClick(page,'退出登录')

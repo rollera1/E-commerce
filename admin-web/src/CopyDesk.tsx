@@ -127,6 +127,14 @@ export default function CopyDesk({expired,created,pendingOnly}:Props) {
       await refresh(result.id)
     })
   }
+  function changeCriteria() {
+    if(!selectionId)return
+    results([])
+    choose(undefined)
+    setSelectionId(undefined)
+    setBudget(undefined)
+    notify('条件已更改，请重新查询。')
+  }
   function search(request:Search) {
     void run(async()=>{
       showHistory(undefined)
@@ -173,21 +181,22 @@ export default function CopyDesk({expired,created,pendingOnly}:Props) {
     </aside>
     <section>
       <h2>选品与英文文案</h2>
-      <form onSubmit={e=>{
+      <form className="criteria" onSubmit={e=>{
         e.preventDefault()
         const form=new FormData(e.currentTarget)
         search({id:crypto.randomUUID(),keyword:String(form.get('keyword')).trim(),maxUsd:Number(form.get('maxUsd'))})
       }}>
-        <label>选品需求<input name="keyword" value={keyword} onChange={e=>setKeyword(e.target.value)} placeholder="例如：桌面收纳盒，预算 15 美元" required maxLength={80}/></label>
-        <label>最高货源价（美元）<input name="maxUsd" required type="number" min="1" max="100000" value={limit} onChange={e=>setLimit(e.target.value)}/></label>
+        <label>选品需求<input name="keyword" value={keyword} onChange={e=>{changeCriteria();setKeyword(e.target.value)}} placeholder="例如：桌面收纳盒，预算 15 美元" required maxLength={80}/></label>
+        <label>最高货源价（美元）<input name="maxUsd" required type="number" min="1" max="100000" value={limit} onChange={e=>{changeCriteria();setLimit(e.target.value)}}/></label>
         <button disabled={!!unfinished}>查询 CJ（消耗点数，最多两次）</button>
       </form>
+      <small className="queryHint">可组合条件，例如“美国仓理线夹，库存至少 20 件，预算 10 美元”。</small>
       <button className="plain" aria-expanded={!!history} onClick={()=>history?showHistory(undefined):
         run(async()=>showHistory((await api('/selections')).result.items))}>{history?'收起历史':'选品历史'}</button>
-      {history&&<div style={{maxHeight:320,overflow:'auto',overflowWrap:'anywhere'}}>
+      {history&&<div className="selectionHistory">
         <p>{history.length?'最多显示 20 条，运行中的任务优先。历史结果不代表当前库存。':'暂无选品记录'}</p>
         {history.map(h=><div key={h.id} data-selection={h.id}>
-          <b>{h.keyword}</b> · {translate(h.state)}
+          <b>{h.keyword}</b> <span className="badge">{translate(h.state)}</span>
           <small>任务 {h.id} · 领取 {h.attempt} 次 · {h.calls?'CJ 列表请求 '+h.calls+' 次':'无请求记录'}</small>
           {h.error&&<p>{errors[h.error]||'任务未完成，请核对服务状态。'}</p>}
           {['running','succeeded'].includes(h.state)&&<button className="plain" disabled={!!unfinished}
@@ -236,6 +245,9 @@ export default function CopyDesk({expired,created,pendingOnly}:Props) {
             <h3>返修前</h3><b>{previous.report.result.content.title}</b>
             <p>{previous.report.result.content.description}</p>
             <ul>{previous.report.result.content.bulletPoints.map((v,i)=><li key={i}>{v}</li>)}</ul>
+            <p>SEO 标题 · {previous.report.result.content.seoTitle}</p>
+            <p>搜索摘要 · {previous.report.result.content.metaDescription}</p>
+            <small>{previous.report.result.content.tags.join(' · ')}</small>
             <h3>返修后</h3>
           </div>}
         </>}

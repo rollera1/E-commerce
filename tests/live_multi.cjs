@@ -79,6 +79,24 @@ async function loginBuyer(page) {
         await buyer.getByText('Address saved.').waitFor()
       }
       await button(buyer,'Bag (2)')
+      if(action==='cancel'){
+        const url=catalog+'/'+products[1]
+        const set=async onHand=>{
+          const [v]=(await (await admin.request.get(url)).json()).variants
+          assert.equal((await admin.request.put(url+'/stock/'+v.sku,{headers:{Origin:base,'X-Shop-Request':'1'},
+            data:{stockVersion:v.stockVersion,onHand}})).status(),200)
+        }
+        await set(0)
+        await button(buyer,'Bag (2)')
+        await buyer.getByText(/Out of stock. Remove this item/).waitFor()
+        assert.equal(await buyer.getByText('Review order').count(),0)
+        await fit(buyer)
+        if(process.argv.includes('--capture'))await buyer.screenshot({path:'.runtime/cart-stock.png'})
+        await set(3)
+        await button(buyer,'Refresh availability')
+        await buyer.locator('.bagTotal').getByText('$21.75').waitFor()
+        console.log('stock warning and refresh PASS')
+      }
       await button(buyer,'Review order')
       await buyer.getByText('Place test order').waitFor()
       await fit(buyer)

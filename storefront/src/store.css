@@ -161,3 +161,11 @@ footer b{font-size:13px}
 .brand{gap:10px}
 
 .unavailable a.solid{display:inline-block;margin-top:14px;text-decoration:none}
+
+.cart>.line b{min-width:150px;overflow-wrap:anywhere}
+.cart>.line small{display:block;font-weight:400;margin-top:5px}
+.cart>.line nav{gap:12px}
+.cart>.line nav button{min-width:44px;min-height:44px}
+.cart .stockWarning{color:#91391f}
+.bagTotal{display:flex;justify-content:space-between;border-top:1px solid #ccc9bd;padding:22px 0;font-size:19px}
+.cart .refreshBag{text-decoration:underline;text-underline-offset:4px}

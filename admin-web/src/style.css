@@ -204,3 +204,14 @@ details small{margin:6px 0}
  .photo-actions{gap:5px}
  .photo-actions button.plain{padding:5px 8px}
 }
+
+.desk .criteria{display:grid;grid-template-columns:minmax(0,1fr) 160px;gap:12px;align-items:end}
+.criteria label,.criteria input{min-width:0;width:100%}
+.criteria button{justify-self:start;grid-column:1/-1}
+.queryHint{margin:8px 0 14px}
+.selectionHistory{max-height:320px;overflow:auto;overflow-wrap:anywhere;margin:12px 0;padding:0 14px;border:1px solid var(--line);border-radius:9px}
+.selectionHistory [data-selection]{display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px;padding:14px 0;border-top:1px solid var(--line)}
+.selectionHistory small,.selectionHistory p{grid-column:1/-1}
+.selectionHistory button{justify-self:start}
+.desk section>.row{margin:8px 0;border:1px solid var(--line)}
+@media(max-width:640px){.desk .criteria{grid-template-columns:1fr}.desk .criteria button{width:100%;min-height:44px}}

@@ -17,7 +17,7 @@ async function loginBuyer(page) {
   await button(page,'Create an account')
   await fill(page,{handle:randomBytes(10).toString('hex'),password:randomBytes(16).toString('hex')})
   await button(page,'Create account')
-  await page.getByRole('button',{name:'Account'}).waitFor()
+  await page.getByRole('button',{name:'Account',exact:true}).waitFor()
 }
 
 const orderOwners=[]
