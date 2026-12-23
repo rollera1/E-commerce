@@ -6,6 +6,24 @@ from providers import Supplier, ExternalError
 
 
 class MediaTests(unittest.TestCase):
+    def test_photo(self):
+        from unittest.mock import patch
+        from cj_media import photo
+        supplier=Mock()
+        item=dict(pid="p",variants=[dict(vid="v",variantImage="https://cf.cjdropshipping.com/img.jpg")])
+        supplier.get.return_value=item
+        with patch("urllib.request.build_opener") as build:
+            with self.assertRaisesRegex(ExternalError,"INVALID_MAPPING"):
+                photo(supplier,"p","bad")
+            build.assert_not_called()
+            read=build.return_value.open.return_value.__enter__.return_value.read
+            read.return_value=bytes.fromhex("ffd8ff")
+            self.assertTrue(photo(supplier,"p","v")["specific"])
+            for data in [b"<html>",bytes.fromhex("ffd8ff")+bytes(3000000)]:
+                read.return_value=data
+                with self.assertRaisesRegex(ExternalError,"NO_IMAGE"):
+                    photo(supplier,"p","v")
+
     def test_images(self):
         a = "https://cf.cjdropshipping.com/a.jpg"
         b = "https://oss-cf.cjdropshipping.com/b.jpg"

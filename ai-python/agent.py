@@ -195,7 +195,10 @@ def main():
     started = time.monotonic()
     try:
         job = json.loads(sys.stdin.buffer.read(65536))
-        if job["action"] == "inventory":
+        if job["action"] == "photo":
+            from cj_media import photo
+            result = {"result":photo(Supplier(config()),job["pid"],job["vid"])}
+        elif job["action"] == "inventory":
             from cj_stock import read_stock
             result = {"result": read_stock(Supplier(config()), job)}
         elif job["action"] == "answer":

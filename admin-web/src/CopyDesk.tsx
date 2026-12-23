@@ -6,6 +6,9 @@ type Job = {linked?:{productId:number,version:number,state:string},title?:string
   report?:{error?:string,durationMs:number,result?:{mode:string,tokens:number,content:Copy,snapshot?:{captured:string,variants?:Supply[]}}}}
 type Candidate = {id:string,name:string,usd:string,highUsd?:string,warehouse:number,matches:string[]}
 const errors:Record<string,string> = {
+  NO_IMAGE:'无法获取 CJ 图片，请上传 PNG 主图。',
+  REVISION_UNCHANGED:'返修内容未改变，请查看父版本并检查退回意见。',
+  REVISION_LENGTH:'返修标题长度未满足退回要求，请查看父版本。',
   SELECTION_MISMATCH:'商品或预算与选品记录不符，未调用模型。',
   TRANSPORT_OR_FORMAT:'连接或响应格式异常，调用结果未知。请先核对用量。',
   TIMEOUT:'请求超时，请先核对用量。',
@@ -57,8 +60,28 @@ export default function CopyDesk({expired,created,pendingOnly}:Props) {
   const data=job?.report?.result
   const copy=data?.content
   const [choice,setChoice]=useState<{job:string,vid:string}>()
+  const [photo,setPhoto]=useState<{job:string,vid:string,png:string,specific:boolean}>()
   const variants=data?.snapshot?.variants??[]
   const variant=variants.find(v=>choice?.job===job?.id&&choice?.vid===v.vid)??variants[0]
+
+  const imported=photo&&photo.job===job?.id&&photo.vid===variant?.vid?photo:undefined
+  async function importPhoto(id:string,vid:string) {
+    const {result}=await api('/'+id+'/photo/'+encodeURIComponent(vid),{})
+    const blob=new Blob([Uint8Array.from(atob(result.image),c=>c.charCodeAt(0))])
+    const bitmap=await createImageBitmap(blob)
+    try {
+      const canvas=document.createElement('canvas')
+      for(let size=1200;size>=240;size-=120){
+        const scale=Math.min(1,size/Math.max(bitmap.width,bitmap.height))
+        canvas.width=Math.max(1,Math.round(bitmap.width*scale))
+        canvas.height=Math.max(1,Math.round(bitmap.height*scale))
+        canvas.getContext('2d')!.drawImage(bitmap,0,0,canvas.width,canvas.height)
+        const png=canvas.toDataURL().split(',')[1]
+        if(png.length<=682664){setPhoto({job:id,vid,png,specific:result.specific});return}
+      }
+      throw Error('图片过大，请上传 PNG 主图。')
+    } finally {bitmap.close()}
+  }
 
   async function api(path='',body?:unknown) {
     const res=await fetch('/api/admin/copy'+path,{method:body?'POST':'GET',
@@ -244,8 +267,8 @@ export default function CopyDesk({expired,created,pendingOnly}:Props) {
           const form=new FormData(e.currentTarget)
           void run(async()=>{
             const file=form.get('image') as File
-            if(file.size>512000) throw Error('图片超过 500 KB')
-            const image=await new Promise<string>((ok,fail)=>{
+            if(!imported&&file.size>512000) throw Error('图片超过 500 KB')
+            const image=imported?.png??await new Promise<string>((ok,fail)=>{
               const reader=new FileReader()
               reader.onload=()=>ok(String(reader.result).split(',')[1])
               reader.onerror=()=>fail(Error('图片读取失败'))
@@ -263,10 +286,15 @@ export default function CopyDesk({expired,created,pendingOnly}:Props) {
             </select>
             <small>选品核验时间 {data?.snapshot?.captured}，库存上限按当时数据计算。</small>
           </label>}
-          <label>主图 PNG<input required type="file" name="image" accept="image/png"/></label>
+          {variant&&!imported&&<button type="button" className="plain" onClick={()=>run(()=>importPhoto(job.id,variant.vid))}>导入 CJ 图片（消耗点数）</button>}
+          {imported?<div><img width="160" alt="CJ 主图预览" src={'data:image/png;base64,'+imported.png}/>
+            <small>{imported.specific?'规格图':'商品通用图，请核对是否与规格一致'}</small>
+            <button type="button" className="plain" onClick={()=>setPhoto(undefined)}>改用本地图片</button>
+            </div>:<label>主图 PNG<input key={variant?.vid} required type="file" name="image" accept="image/png"/></label>}
           <label>原商品版本<input readOnly required type="number" name="baseVersion" min="0" defaultValue={job.baseVersion}/></label>
           <label>SKU<small>最多 64 位，仅限大写字母、数字、短横线和下划线</small>
-            <input name="sku" required maxLength={64} pattern="[A-Z0-9_\-]+"
+            {variant&&<small>测试店保留默认编号可自动同步美国仓库存，最多 10 件。自定义编号改为手动管理。</small>}
+            <input key={variant?.vid} defaultValue={variant&&/^[A-Z0-9_-]{1,61}$/.test(variant.vid)?'CJ-'+variant.vid:''} name="sku" required maxLength={64} pattern="[A-Z0-9_\-]+"
               onChange={e=>{e.currentTarget.value=e.currentTarget.value.toUpperCase()}}/></label><label>规格<input key={variant?.vid} name="label" required readOnly={!!variant} defaultValue={variant?.name}/></label>
           <label>售价 USD<input name="price" type="number" min=".01" step=".01" required/></label>
           <label>在库<input key={variant?.vid} name="stock" type="number" min={variant?1:0} max={variant?.warehouse} required/></label>

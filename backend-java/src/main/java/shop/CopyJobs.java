@@ -41,7 +41,7 @@ class CopyJobs {
         var builder = new ProcessBuilder(System.getenv().getOrDefault("EC2_PYTHON","python"), "-E", "-s", script);
         builder.environment().keySet().removeIf(key -> !List.of("PATH","SYSTEMROOT","TEMP","TMP","USERPROFILE",
                 "SHOP_PROVIDER_FILE","EC2_MODE","EC2_WORKER_PASSWORD").contains(key.toUpperCase(java.util.Locale.ROOT)));
-        if (!List.of("search","copy").contains(input.get("action")))
+        if (!List.of("search","copy","photo").contains(input.get("action")))
             builder.environment().remove("SHOP_PROVIDER_FILE");
         if ("inventory".equals(input.get("action"))) {
             builder.environment().remove("EC2_WORKER_PASSWORD");
@@ -50,12 +50,13 @@ class CopyJobs {
             builder.environment().put("SHOP_PROVIDER_FILE", file);
         }
         builder.redirectError(ProcessBuilder.Redirect.DISCARD);
+        int maxBytes="photo".equals(input.get("action"))?4_010_000:131072;
         Process worker = null;
         try {
             worker = builder.start();
             var stream = worker.getInputStream();
             var output = CompletableFuture.supplyAsync(() -> {
-                try (stream) { return stream.readNBytes(131073); }
+                try (stream) { return stream.readNBytes(maxBytes+1); }
                 catch (IOException e) { return new byte[0]; }
             });
             try (var stdin = worker.getOutputStream()) {
@@ -63,7 +64,7 @@ class CopyJobs {
             }
             if (!worker.waitFor(155, TimeUnit.SECONDS)) return error("TIMEOUT");
             byte[] bytes = output.get(3, TimeUnit.SECONDS);
-            if (worker.exitValue()!=0 || bytes.length>131072) return error("WORKER_FAILED");
+            if (worker.exitValue()!=0 || bytes.length>maxBytes) return error("WORKER_FAILED");
             var report = json.readTree(bytes);
             if (report.has("error")) return report;
             if (!report.path("result").isObject()) return error("INVALID_REPORT");
@@ -212,6 +213,16 @@ class CopyJobs {
         return read(id);
     }
 
+    @PostMapping("/{id}/photo/{vid}")
+    JsonNode photo(@PathVariable UUID id, @PathVariable String vid) {
+        var job=read(id);
+        if (!"APPROVED".equals(job.get("state"))) throw new ResponseStatusException(CONFLICT);
+        for (var v:((JsonNode)job.get("report")).at("/result/snapshot/variants"))
+            if (vid.equals(v.path("vid").asString()))
+                return execute(Map.of("action","photo","pid",job.get("pid"),"vid",vid));
+        throw new ResponseStatusException(BAD_REQUEST);
+    }
+
     @PostMapping("/{id}/draft")
     @Transactional
     Catalog.Version draft(@PathVariable UUID id,@RequestBody Handoff input) {
@@ -222,8 +233,17 @@ class CopyJobs {
         if (!"sample-lamp".equals(job.get("pid"))) {
             verifyVariant(result.path("snapshot"),input);
         }
-        return catalog.create(new Draft("agent:"+job.get("pid"),id.toString(),input.baseVersion(),"USD",
+        var version=catalog.create(new Draft("agent:"+job.get("pid"),id.toString(),input.baseVersion(),"USD",
                 copy.path("title").asString(),copy.path("description").asString(),input.image(),input.variants()));
+        if (!"sample-lamp".equals(job.get("pid")) && "test".equals(System.getenv("EC2_MODE"))) {
+            var sku=input.variants().getFirst().sku();
+            if (sku.equals("CJ-"+input.variantId()) && sku.matches("CJ-[A-Z0-9_-]{1,61}"))
+                db.update("""
+                    INSERT INTO cj_inventory(sku,origin,supply) VALUES(?,'US','WAREHOUSE')
+                    ON DUPLICATE KEY UPDATE sku=cj_inventory.sku
+                    """,sku);
+        }
+        return version;
     }
 
     static void verifyVariant(JsonNode facts,Handoff input) {

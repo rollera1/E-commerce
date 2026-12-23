@@ -56,3 +56,27 @@ def preview(snapshot, vid, origin, routes):
     return dict(pid=pid, vid=vid, sku=variant["variantSku"], origin=origin, warehouse=warehouse,
                 factory=factory, urls=urls, quote=min(quotes, key=lambda q: q["logisticPrice"]),
                 captured=snapshot["captured"], rights="unconfirmed")
+
+
+def photo(supplier, pid, vid):
+    """仅下载指定商品当前规格的 CJ 图片，禁止转发认证信息和跟随重定向。"""
+    from base64 import b64encode
+    from providers import ExternalError, NoRedirect
+    from urllib.request import build_opener, ProxyHandler
+    product = supplier.get("product/query", {"pid":pid})
+    variants = [v for v in product.get("variants") or [] if v.get("vid") == vid]
+    if str(product.get("pid") or product.get("id")) != pid or len(variants) != 1:
+        raise ExternalError("INVALID_MAPPING")
+    variant = variants[0]
+    urls = images(product, variant)
+    if not urls:
+        raise ExternalError("NO_IMAGE")
+    try:
+        with build_opener(NoRedirect(), ProxyHandler({})).open(urls[0], timeout=12) as response:
+            data = response.read(3_000_001)
+        if len(data) <= 3_000_000 and (data.startswith((bytes.fromhex("ffd8ff"), bytes.fromhex("89504e470d0a1a0a")))
+                or (data[:4]==b"RIFF" and data[8:12]==b"WEBP")):
+            return {"image":b64encode(data).decode("ascii"), "specific":urls[0]==variant.get("variantImage")}
+    except OSError:
+        pass
+    raise ExternalError("NO_IMAGE")

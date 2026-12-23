@@ -28,6 +28,7 @@ const base = 'http://127.0.0.1:18120'
     async function createDraft(revision) {
       const click=name=>adminClick(page,name)
       console.log('editing reviewed copy')
+      const realPhoto=process.argv[6]==='--cj-photo'
       const image=await page.evaluate(label=>{
         const c=document.createElement('canvas')
         c.width=c.height=480
@@ -38,12 +39,33 @@ const base = 'http://127.0.0.1:18120'
         g.fillText('Test store · Sample image',240,442)
         return c.toDataURL().split(',')[1]
       },revision.report.result.snapshot.variants[0].name)
-      await page.locator('[name=image]').setInputFiles({name:'illustration.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')})
+      if(!realPhoto)await page.locator('[name=image]').setInputFiles({name:'illustration.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')})
       const variant=revision.report.result.snapshot.variants[0]
       await page.locator('[name=variantId]').selectOption(variant.vid)
       assert.equal(await page.locator('[name=label]').inputValue(),variant.name)
+      if(realPhoto){
+        const url=api+'/'+revision.id+'/photo/'
+        const denied=await page.request.post(url+'unknown',{headers:{Origin:base,'X-Shop-Request':'1'},data:{}})
+        assert.equal(denied.status(),400)
+        const wait=page.waitForResponse(url+variant.vid)
+        await click('导入 CJ 图片（消耗点数）')
+        const photo=await (await wait).json()
+        assert.ok(photo.result?.image,photo.error)
+        const thumb=page.getByAltText('CJ 主图预览')
+        await thumb.waitFor()
+        await thumb.evaluate(img=>img.decode())
+        assert.equal(await page.locator('[name=sku]').inputValue(),'CJ-'+variant.vid)
+        const other=revision.report.result.snapshot.variants[1]
+        if(other){
+          await page.locator('[name=variantId]').selectOption(other.vid)
+          assert.equal(await thumb.count(),0)
+          await page.locator('[name=variantId]').selectOption(variant.vid)
+          await thumb.waitFor()
+        }
+        console.log('photo PASS',photo.result.specific?'variant':'generic')
+      }
       for(const [key,value] of Object.entries({sku:'TEST-'+revision.id.slice(0,8).toUpperCase()+'-'+variant.vid,price:'29.95',stock:String(Math.min(2,variant.warehouse))}))
-        await page.locator('[name='+key+']').fill(value)
+        if(key!=='sku'||!realPhoto)await page.locator('[name='+key+']').fill(value)
       console.log('draft fields filled')
       const saved=page.waitForResponse(api+'/'+revision.id+'/draft')
       await click('创建待审草稿')
