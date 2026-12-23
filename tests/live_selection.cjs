@@ -20,7 +20,7 @@ const base='http://127.0.0.1:18120'
     await adminClick(page,'登录')
     await adminClick(page,'选品与文案')
     const keyword=page.locator('[name=keyword]')
-    for(const [query,term,limit] of [['桌面收纳盒，预算15美元','desk organizer',15],['理线夹，预算10美元','cable clip',10]]){
+    for(const [query,term,limit] of [['桌面收纳盒，预算15美元','desk organizer',15],['美国仓理线夹，库存至少20件，预算10美元','cable clip',10]]){
       await keyword.fill(query)
       const pending=page.waitForResponse(base+'/api/admin/copy/search',{timeout:165000})
       await page.getByRole('button',{name:/查询 CJ/}).click()
@@ -29,7 +29,8 @@ const base='http://127.0.0.1:18120'
       assert.ok(report.result,report.error)
       assert.equal(report.result.keywords[0],term)
       assert.equal(Number(report.result.maxUsd),limit)
-      assert.ok(report.result.items.every(i=>Number(i.usd)<=limit&&i.warehouse>0))
+      assert.equal(report.result.minStock,term==="cable clip"?20:1)
+      assert.ok(report.result.items.every(i=>Number(i.usd)<=limit&&i.warehouse>=report.result.minStock))
       await page.getByText(/已过滤.*可选/).waitFor()
       if(!report.result.items.length) await page.getByText(/没有合适的商品/).waitFor()
       for(const item of report.result.items.filter(item=>item.highUsd)){

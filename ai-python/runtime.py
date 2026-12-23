@@ -38,6 +38,7 @@ class Run:
         if (not result or not any(item["id"] == job["pid"] for item in result["items"])
                 or Decimal(job["maxUsd"]) > Decimal(result["maxUsd"])):
             raise ExternalError("SELECTION_MISMATCH")
+        return result.get("minStock", 1)
 
     def trace(self):
         row = self.read()
@@ -131,7 +132,7 @@ def dispatch(job, settings, execute):
             return report
         try:
             if job.get("selectionId") and not job.get("snapshot"):
-                run.check_selection(job)
+                job = dict(job, minStock=run.check_selection(job))
             report = {"result":execute(job, settings, run)}
         except ExternalError as exc:
             if str(exc) == "LEASE_LOST":

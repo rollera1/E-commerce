@@ -42,6 +42,11 @@ def validate(content):
 def candidates(rows, ceiling):
     accepted, rejected = [], []
     for row in rows:
+        try:
+            name = text(row.get("nameEn") or row.get("productNameEn"), 240)
+        except (ValueError, AttributeError):
+            rejected.append("INVALID_NAME")
+            continue
         pid = str(row.get("pid") or row.get("id") or "")
         price = str(row.get("sellPrice") or "").strip()
         # 只识别明确的单价或升序区间，最低价仅用于初筛。
@@ -56,7 +61,7 @@ def candidates(rows, ceiling):
               or (match[2] and Decimal(match[2]) < Decimal(match[1]))):
             rejected.append("PRICE")
         else:
-            accepted.append({"id": pid, "name": text(row.get("nameEn") or row.get("productNameEn"), 240),
+            accepted.append({"id": pid, "name": name,
                              "usd": match[1], "highUsd": match[2], "warehouse": stock})
     return {"items": sorted(accepted, key=lambda r: (Decimal(r["usd"]), r["id"])), "rejected": rejected}
 
@@ -124,6 +129,9 @@ def execute(job, settings, run=None):
             facts["variants"] = [v for v in facts["variants"] if Decimal(v["usd"]) <= ceiling]
             if not facts["variants"]:
                 raise ExternalError("OVER_BUDGET")
+            facts["variants"] = [v for v in facts["variants"] if v["warehouse"] >= job.get("minStock", 1)]
+            if not facts["variants"]:
+                raise ExternalError("NO_VERIFIED_STOCK")
     if facts["id"] != pid or facts["currency"] != "USD":
         raise ValueError()
     feedback = job.get("feedback") or ""

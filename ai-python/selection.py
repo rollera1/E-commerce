@@ -19,6 +19,20 @@ LIMIT = r"(?:不超过|最高|最多|under|up to|below|<=)?\s*\$?\s*(\d+(?:\.\d{
 ALIASES = {"desk": "desktop", "lamp": "light", "phone": "smartphone", "case": "cover"}
 
 
+STOCK = re.compile(r"(?:库存(?:不少于|至少|不低于)|至少有?|(?:minimum stock(?: of)?|at least)\s+)"
+                   r"\s*([1-9]\d{0,5})\s*(?:件(?:库存)?|个(?:库存)?|(?:units? )?in stock\b)", re.I)
+
+
+def constraints(query):
+    matches = STOCK.findall(query)
+    if len(matches)>1:
+        raise ExternalError("REFINE_QUERY")
+    rest = STOCK.sub(" ", query)
+    if re.search(r"库存|\b(?:stock|at least)\b", rest, re.I):
+        raise ExternalError("REFINE_QUERY")
+    return rest, int(matches[0]) if matches else 1
+
+
 def plan(query, ceiling):
     query = query.lower()
     # 排除其他货币及非上限条件，防止数字变为普通关键词。
@@ -52,6 +66,7 @@ def plan(query, ceiling):
 
 
 def select(source, query, ceiling, candidates):
+    query, minimum = constraints(query)
     terms, ceiling = plan(query, ceiling)
     primary = " ".join(terms)
     alternate = " ".join(ALIASES.get(t, t) for t in terms)
@@ -62,6 +77,9 @@ def select(source, query, ceiling, candidates):
         rejected.extend(page["rejected"])
         found = {}
         for item in page["items"]:
+            if item["warehouse"] < minimum:
+                rejected.append("LOW_STOCK")
+                continue
             title = re.findall(r"[a-z0-9]+", item["name"].lower())
             words = set(title)
             matches = []
@@ -84,4 +102,4 @@ def select(source, query, ceiling, candidates):
         if found:
             break
     ranked = sorted(found.values(), key=lambda x: (-x["exact"], Decimal(x["usd"]), -x["warehouse"], x["id"]))
-    return dict(items=ranked, rejected=rejected, keywords=history, maxUsd=str(ceiling))
+    return dict(minStock=minimum, items=ranked, rejected=rejected, keywords=history, maxUsd=str(ceiling))

@@ -6,6 +6,24 @@ from selection import plan, select
 
 
 class SelectionTests(unittest.TestCase):
+    def test_combined_conditions(self):
+        source=Mock()
+        item=dict(pid="p", nameEn="Cable clips", warehouseInventoryNum=20, sellPrice="9")
+        source.search.return_value=[None,dict(item,nameEn=""),dict(item,warehouseInventoryNum=19),item]
+        for demand in ["美国仓理线夹，库存至少20件，预算10美元","cable clip under $10, at least 20 in stock"]:
+            result=select(source,demand,25,candidates)
+            self.assertEqual(result["minStock"],20)
+            self.assertEqual(len(result["items"]),1)
+            self.assertCountEqual(result["rejected"],["INVALID_NAME","INVALID_NAME","LOW_STOCK"])
+        for invalid in ["理线夹库存至少0件","cable clip at least 2 in stock at least 3 in stock"]:
+            with self.assertRaises(ExternalError):
+                select(source,invalid,25,candidates)
+        with patch("agent.Supplier"),patch("agent.verified") as verify,patch("agent.generate") as model:
+            verify.return_value=dict(variants=[dict(usd="8",warehouse=19)])
+            with self.assertRaisesRegex(ExternalError,"NO_VERIFIED_STOCK"):
+                execute(dict(pid="p",action="copy",maxUsd="10",minStock=20,live=True),{})
+            model.assert_not_called()
+
     def test_price_changed(self):
         with patch("agent.Supplier"), patch("agent.verified") as verify, patch("agent.generate") as model:
             verify.return_value = {"variants":[{"usd":"20.01"}]}
