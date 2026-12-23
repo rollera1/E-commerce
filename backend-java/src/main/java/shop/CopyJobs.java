@@ -147,12 +147,13 @@ class CopyJobs {
                     limit.compareTo(java.math.BigDecimal.valueOf(100000))>0)
                 throw new ResponseStatusException(BAD_REQUEST);
             task.put("maxUsd",limit.toPlainString());
-            if (input.selectionId()==null && input.live()) throw new ResponseStatusException(BAD_REQUEST);
+            if (!input.live() || input.selectionId()==null) throw new ResponseStatusException(BAD_REQUEST);
             if (input.selectionId()!=null) task.put("selectionId",input.selectionId().toString());
         }
         if (parent!=null) {
             var prior = read(input.parent());
-            if (!input.pid().equals(prior.get("pid")) || !"REJECTED".equals(prior.get("state")))
+            if (!input.pid().equals(prior.get("pid")) || !"REJECTED".equals(prior.get("state"))
+                    || !input.live().equals(prior.get("live")) || input.selectionId()!=null || input.maxUsd()!=null)
                 throw new ResponseStatusException(CONFLICT);
             var result = ((JsonNode)prior.get("report")).path("result");
             task.put("snapshot",result.path("snapshot"));

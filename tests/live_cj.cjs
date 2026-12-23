@@ -99,6 +99,17 @@ const base = 'http://127.0.0.1:18120'
         ||(candidates.length===1?candidates[0]:undefined)
       assert.ok(job,'未能唯一匹配审核任务')
       const approved=await (await page.request.get(api+'/'+job.id)).json()
+      if(process.argv[3]==='--journey'){
+        const bad=await page.request.post(api,{headers:{Origin:base,'X-Shop-Request':'1'},
+          data:{id:require('node:crypto').randomUUID(),parent:approved.parent,pid:approved.pid,live:false}})
+        assert.equal(bad.status(),409)
+        assert.equal(approved.linked.productId,id)
+        assert.equal(approved.linked.version,product.version)
+        const parent=await (await page.request.get(api+'/'+approved.parent)).json()
+        assert.equal(parent.state,'REJECTED')
+        assert.equal(parent.selectionId,approved.selectionId)
+        assert.equal(parent.report.result.sha256,approved.report.result.sha256)
+      }
       const copy=approved.report.result.content
       assert.equal(product.title,copy.title)
       const link=base+'/shop/products/'+id
