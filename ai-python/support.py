@@ -39,8 +39,14 @@ def answer(job):
     # 上轮问题与引用共同出现的对象可以约束本轮指代，避免把其他部件的属性当答案。
     subject = set()
     if follow and previous.get("answer"):
-        subject = words(previous["question"]) & words(previous["answer"])
-        subject -= set().union(*ATTRIBUTES.values(), {"made", "details", "more", "power"})
+        ignored = set().union(*ATTRIBUTES.values(), {"made", "details", "more", "power"})
+        evidence = words(previous["answer"]) - ignored
+        subject = words(previous["question"]) & evidence
+        # 连续代词不再含对象名，仅从上一轮有效引用中继承唯一对象。
+        if not subject and re.search(r"\b(it|its|that|this)\b", previous["question"].lower()):
+            if len(evidence) != 1:
+                return {"handoff": True}
+            subject = evidence
     candidates = {}
     for field, label in (("note", "Merchant note"), ("description", "Product description"), ("title", "Product title")):
         for fragment in re.split(r"(?<=[.!?])\s+|\n+", knowledge[field]):

@@ -27,7 +27,12 @@ class SupportTests(unittest.TestCase):
             first=ask(question)
             self.assertIn(color,first["answer"])
             context=dict(question=question,answer=first["answer"])
-            self.assertIn(material,ask("What is it made of?",context)["answer"])
+            reply=ask("What is it made of?",context)["answer"]
+            self.assertIn(material,reply)
+            follow=dict(question="What is it made of?",answer=reply)
+            self.assertIn(color,ask("What colour is it?",follow)["answer"])
+            self.assertTrue(ask("What color is it?",dict(follow,stale=True))["handoff"])
+            self.assertTrue(ask("What color is it?",dict(follow,answer="The tray and drawer are wood."))["handoff"])
             self.assertTrue(ask("What is it made of?",dict(context,stale=True))["handoff"])
         for question in ("What is it made of?", "Is the tray waterproof?", "Is it made of plastic?"):
             self.assertTrue(ask(question)["handoff"])
