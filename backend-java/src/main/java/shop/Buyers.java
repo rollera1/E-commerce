@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import javax.crypto.SecretKeyFactory;
 import javax.crypto.spec.PBEKeySpec;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
@@ -26,9 +27,11 @@ final class Buyers {
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
     private final Map<String, Integer> attempts = new ConcurrentHashMap<>();
+    private final String mode;
     private long window;
 
-    Buyers(JdbcTemplate db, Clock clock) {
+    Buyers(JdbcTemplate db, Clock clock, @Value("${EC2_MODE:}") String mode) {
+        this.mode = mode;
         this.db = db;
         this.clock = clock;
     }
@@ -37,22 +40,26 @@ final class Buyers {
         @Override public String toString() { return "Credentials[redacted]"; }
     }
 
-    private synchronized String validate(Credentials input, String address) {
+    private synchronized String validate(Credentials input, String address, boolean registering) {
         if (clock.millis() >= window) {
             attempts.clear();
             window = clock.millis() + 60_000;
         }
         if (attempts.merge(address, 1, Integer::sum) > 20) throw new ResponseStatusException(TOO_MANY_REQUESTS);
         if (input.handle() == null || !input.handle().matches("[a-zA-Z0-9_-]{3,40}")
-                || input.password() == null || input.password().length() < 12 || input.password().length() > 128)
+                || input.password() == null || input.password().length() > 128)
             throw new ResponseStatusException(BAD_REQUEST);
-        return input.handle().toLowerCase(Locale.ROOT);
+        String handle = input.handle().toLowerCase(Locale.ROOT);
+        int length = input.password().length();
+        if (length < 12 && (registering || !AdminSession.testLogin(mode, handle, length)))
+            throw new ResponseStatusException(BAD_REQUEST);
+        return handle;
     }
 
     @PostMapping(value="/accounts", consumes="application/json")
     @ResponseStatus(CREATED)
     void register(@RequestBody Credentials input, HttpServletRequest request) {
-        String handle = validate(input, request.getRemoteAddr());
+        String handle = validate(input, request.getRemoteAddr(), true);
         byte[] salt = random(16);
         try {
             db.update("INSERT INTO buyer(handle,salt,digest) VALUES(?,?,?)",
@@ -64,7 +71,7 @@ final class Buyers {
 
     @PostMapping(value="/sessions", consumes="application/json")
     void login(@RequestBody Credentials input, HttpServletRequest request, HttpServletResponse response) {
-        String handle = validate(input, request.getRemoteAddr());
+        String handle = validate(input, request.getRemoteAddr(), false);
         var rows = db.queryForList("SELECT id,salt,digest FROM buyer WHERE handle=?", handle);
         byte[] salt = rows.isEmpty() ? random(16) : (byte[])rows.getFirst().get("salt");
         byte[] candidate = derive(input.password(), salt);

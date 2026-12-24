@@ -265,8 +265,8 @@ function Store() {
         else await browse()
       })}><h1>{signup?'Create account':'Sign in'}</h1>
         <label>Username<input name="handle" required autoComplete="username" pattern="[A-Za-z0-9_\-]{3,40}" title="3–40 letters, digits, underscores or hyphens"/></label>
-        <label>Password<input name="password" type="password" required autoComplete={signup?'new-password':'current-password'} minLength={12} maxLength={128}/></label>
-        <small>Use 12–128 characters.</small>
+        <label>Password<input name="password" type="password" required autoComplete={signup?'new-password':'current-password'} minLength={signup?12:undefined} maxLength={128}/></label>
+        {signup&&<small>Use 12–128 characters.</small>}
         <button className="solid">{signup?'Create account':'Sign in'}</button>
         <button type="button" onClick={()=>{setNotice('');setPanel(signup?'login':'register')}}>{signup?'Back to sign in':'Create an account'}</button>
       </form>}
