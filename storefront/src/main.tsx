@@ -28,6 +28,7 @@ function Store() {
   const [receipt,showReceipt]=useState<Receipt>()
   const [orderNumber,findOrder]=useState('')
   const [orders,setOrders] = useState<Order[]>([])
+  const [passwordMin,setPasswordMin] = useState(12)
   const [account,setAccount] = useState('')
   const [cart,setCart] = useState<Cart>(empty)
   const [addresses,setAddresses] = useState<Address[]>([])
@@ -137,6 +138,7 @@ function Store() {
         category:Object.hasOwn(categories,category)?category:'',sort:['low','high','new'].includes(sort)?sort:'featured',available:p.get('available')==='true'})
     }
     const status = await fetch(session+'/current',{cache:'no-store'})
+    setPasswordMin(status.headers.get('X-Password-Min-Length')==='6'?6:12)
     if (status.ok) await restore()
   })},[])
 
@@ -265,8 +267,8 @@ function Store() {
         else await browse()
       })}><h1>{signup?'Create account':'Sign in'}</h1>
         <label>Username<input name="handle" required autoComplete="username" pattern="[A-Za-z0-9_\-]{3,40}" title="3–40 letters, digits, underscores or hyphens"/></label>
-        <label>Password<input name="password" type="password" required autoComplete={signup?'new-password':'current-password'} minLength={signup?12:undefined} maxLength={128}/></label>
-        {signup&&<small>Use 12–128 characters.</small>}
+        <label>Password<input name="password" type="password" required autoComplete={signup?'new-password':'current-password'} minLength={passwordMin} maxLength={128}/></label>
+        {signup&&<small>Use {passwordMin}–128 characters.</small>}
         <button className="solid">{signup?'Create account':'Sign in'}</button>
         <button type="button" onClick={()=>{setNotice('');setPanel(signup?'login':'register')}}>{signup?'Back to sign in':'Create an account'}</button>
       </form>}

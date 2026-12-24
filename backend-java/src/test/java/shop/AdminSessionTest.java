@@ -48,15 +48,16 @@ class AdminSessionTest {
     }
 
     @Test
-    void onlyPreviewAllowsSixCharactersForOtherNames() throws Exception {
-        for (String password : new String[]{"short", "sample"}) {
+    void merchantLengthDependsOnModeNotName() throws Exception {
+        for (String password : new String[]{"short", "sample", "seven77", "x".repeat(129)}) {
             var key = new javax.crypto.spec.PBEKeySpec(password.toCharArray(), new byte[16], 600_000, 256);
             var digest = javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(key);
             String config = "0".repeat(32) + ":" + java.util.HexFormat.of().formatHex(digest.getEncoded());
             for (String mode : new String[]{"preview", "test", "", "production"}) {
                 var controller = new AdminSession(mock(JdbcTemplate.class), Clock.systemUTC(), config, "owner", mode);
                 var response = controller.login(new AdminSession.Login("owner", password), new MockHttpServletRequest());
-                assertEquals(mode.equals("preview") && password.length() == 6 ? 200 : 401, response.getStatusCode().value());
+                boolean allowed = (mode.equals("preview") || mode.equals("test")) && password.length() >= 6 && password.length() <= 128;
+                assertEquals(allowed ? 200 : 401, response.getStatusCode().value());
             }
         }
     }
@@ -77,24 +78,26 @@ class AdminSessionTest {
     }
 
     @Test
-    void buyerExceptionOnlyAppliesToExistingTestAdminLogin() {
+    void buyerRegistrationAndLoginUseSameLimits() {
         var request = new MockHttpServletRequest();
-        var response = new org.springframework.mock.web.MockHttpServletResponse();
         for (String mode : new String[]{"test", "preview", "production", ""}) {
             var db = mock(JdbcTemplate.class);
             var controller = new Buyers(db, Clock.systemUTC(), mode);
-            var admin = new Buyers.Credentials("admin", "sample");
-            assertEquals(400, assertThrows(org.springframework.web.server.ResponseStatusException.class,
-                    () -> controller.register(admin, request)).getStatusCode().value());
-            for (var input : new Buyers.Credentials[]{new Buyers.Credentials("other", "sample"),
-                    new Buyers.Credentials("admin", "short"), new Buyers.Credentials("admin", "seven77")}) {
-                assertEquals(400, assertThrows(org.springframework.web.server.ResponseStatusException.class,
-                        () -> controller.login(input, request, response)).getStatusCode().value());
+            var response = new org.springframework.mock.web.MockHttpServletResponse();
+            assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                    () -> controller.current(request, response));
+            int min = mode.equals("test") ? 6 : 12;
+            assertEquals(String.valueOf(min), response.getHeader("X-Password-Min-Length"));
+            for (int length : new int[]{5, 6, 7, 11, 12, 128, 129}) {
+                var input = new Buyers.Credentials("ordinary", "x".repeat(length));
+                boolean valid = length >= min && length <= 128;
+                if (valid) controller.register(input, request);
+                else assertEquals(400, assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                        () -> controller.register(input, request)).getStatusCode().value());
+                assertEquals(valid ? 401 : 400,
+                        assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                                () -> controller.login(input, request, response)).getStatusCode().value());
             }
-            verifyNoInteractions(db);
-            assertEquals(mode.equals("test") ? 401 : 400,
-                    assertThrows(org.springframework.web.server.ResponseStatusException.class,
-                            () -> controller.login(admin, request, response)).getStatusCode().value());
         }
     }
 

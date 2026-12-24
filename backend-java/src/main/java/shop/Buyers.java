@@ -27,11 +27,11 @@ final class Buyers {
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
     private final Map<String, Integer> attempts = new ConcurrentHashMap<>();
-    private final String mode;
+    private final int minimumLength;
     private long window;
 
     Buyers(JdbcTemplate db, Clock clock, @Value("${EC2_MODE:}") String mode) {
-        this.mode = mode;
+        minimumLength = "test".equals(mode) ? 6 : 12;
         this.db = db;
         this.clock = clock;
     }
@@ -40,26 +40,22 @@ final class Buyers {
         @Override public String toString() { return "Credentials[redacted]"; }
     }
 
-    private synchronized String validate(Credentials input, String address, boolean registering) {
+    private synchronized String validate(Credentials input, String address) {
         if (clock.millis() >= window) {
             attempts.clear();
             window = clock.millis() + 60_000;
         }
         if (attempts.merge(address, 1, Integer::sum) > 20) throw new ResponseStatusException(TOO_MANY_REQUESTS);
         if (input.handle() == null || !input.handle().matches("[a-zA-Z0-9_-]{3,40}")
-                || input.password() == null || input.password().length() > 128)
+                || input.password() == null || input.password().length() < minimumLength || input.password().length() > 128)
             throw new ResponseStatusException(BAD_REQUEST);
-        String handle = input.handle().toLowerCase(Locale.ROOT);
-        int length = input.password().length();
-        if (length < 12 && (registering || !AdminSession.testLogin(mode, handle, length)))
-            throw new ResponseStatusException(BAD_REQUEST);
-        return handle;
+        return input.handle().toLowerCase(Locale.ROOT);
     }
 
     @PostMapping(value="/accounts", consumes="application/json")
     @ResponseStatus(CREATED)
     void register(@RequestBody Credentials input, HttpServletRequest request) {
-        String handle = validate(input, request.getRemoteAddr(), true);
+        String handle = validate(input, request.getRemoteAddr());
         byte[] salt = random(16);
         try {
             db.update("INSERT INTO buyer(handle,salt,digest) VALUES(?,?,?)",
@@ -71,7 +67,7 @@ final class Buyers {
 
     @PostMapping(value="/sessions", consumes="application/json")
     void login(@RequestBody Credentials input, HttpServletRequest request, HttpServletResponse response) {
-        String handle = validate(input, request.getRemoteAddr(), false);
+        String handle = validate(input, request.getRemoteAddr());
         var rows = db.queryForList("SELECT id,salt,digest FROM buyer WHERE handle=?", handle);
         byte[] salt = rows.isEmpty() ? random(16) : (byte[])rows.getFirst().get("salt");
         byte[] candidate = derive(input.password(), salt);
@@ -91,7 +87,8 @@ final class Buyers {
     }
 
     @GetMapping("/sessions/current")
-    Map<String,Object> current(HttpServletRequest request) {
+    Map<String,Object> current(HttpServletRequest request, HttpServletResponse response) {
+        response.setIntHeader("X-Password-Min-Length", minimumLength);
         return db.queryForMap("SELECT handle FROM buyer WHERE id=?", require(request));
     }
 
