@@ -5,6 +5,7 @@ import Support, {OrderHelp} from './Support'
 import {createRoot} from 'react-dom/client'
 import Checkout, {type Order} from './Checkout'
 import './store.css'
+import './conversation.css'
 
 type Product = {category:string,featured:boolean,available:number,id:number,title:string,priceMinor:number}
 type Variant = {sku:string,label:string,available:number,priceMinor:number}
@@ -42,13 +43,30 @@ function Store() {
   const [editing,edit] = useState<Address>()
   const [addressId,newId] = useState(()=>crypto.randomUUID())
 
+  const [chat,setChat]=useState(location.hash==='#support')
+  useEffect(()=>{
+    function sync(){
+      const opening=location.hash==='#support'
+      setChat(opening)
+      if(detail && (opening || chat)){
+        setNotice('')
+        setPanel(opening&&!account?'login':'detail')
+      }
+    }
+    window.addEventListener('hashchange',sync)
+    return ()=>window.removeEventListener('hashchange',sync)
+  },[detail,account,chat])
+  function leaveChat(){
+    if(history.state?.fromItem) history.back()
+    else {history.replaceState(null,'',location.pathname+location.search);setChat(false);setPanel('detail');setNotice('')}
+  }
   function clear() {
     setAccount('')
     setCart(empty)
     setOrders([])
     showReceipt(undefined)
     findOrder('')
-    setDetail(undefined)
+    if(!chat) setDetail(undefined)
     setAddresses([])
     edit(undefined)
     newId(crypto.randomUUID())
@@ -57,7 +75,8 @@ function Store() {
 
   async function api(path:string,method='GET',data?:unknown) {
     const res = await fetch(path,{method,headers:{'Content-Type':'application/json','X-Shop-Request':'1'},
-      body:JSON.stringify(data),cache:'no-store'})
+      body:JSON.stringify(data),cache:'no-store',
+      signal:path.startsWith('/api/buyer/support/')?AbortSignal.timeout(method==='GET'?12000:45000):undefined})
     if (res.status===401) {
       clear()
       throw Error(path===session?'Check your username and password.':'Please sign in again.')
@@ -140,6 +159,7 @@ function Store() {
     const status = await fetch(session+'/current',{cache:'no-store'})
     setPasswordMin(status.headers.get('X-Password-Min-Length')==='6'?6:12)
     if (status.ok) await restore()
+    else if(match && !document.body.hasAttribute('data-unavailable') && location.hash==='#support')setPanel('login')
   })},[])
 
   async function showOrders(number='') {
@@ -196,6 +216,9 @@ function Store() {
   useEffect(()=>{window.scrollTo(0,0)},[panel,query,page,options.category])
   const unavailable=cart.items.some(l=>l.available<l.quantity)
   const signup = panel==='register'
+  if(chat && detail && account && panel==='detail') return <Support key={account+':'+detail.id}
+    product={detail.id} title={detail.title} price={usd(Math.min(...detail.variants.map(v=>v.priceMinor)))}
+    multiple={new Set(detail.variants.map(v=>v.priceMinor)).size>1} api={api} back={leaveChat}/>
   return <fieldset disabled={busy} className={home?'home':''}>
     <div className="banner">U.S. storefront &nbsp; · &nbsp; Demo checkout only</div>
     <header>
@@ -255,8 +278,15 @@ function Store() {
               <button className="solid" disabled={n>=Math.min(99,v.available)} onClick={()=>number(v.sku,n+1)}>
                 {!v.available?'Sold out':!account?'Sign in to add':n>=Math.min(99,v.available)?'Limit reached':'Add to bag'}</button></div>
           })}
-          {account?<Support key={account+':'+detail.id} product={detail.id} api={api}/>:
-            <button onClick={()=>setPanel('login')}>Sign in for product support</button>}
+          <button className="askItem" aria-label={account?'Ask about this item':'Sign in for product support'} onClick={()=>{
+            history.pushState({fromItem:true},'', '#support')
+            setChat(true)
+            if(!account)setPanel('login')
+          }}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18a9 9 0 1 1 4 2l-6 1zM8 10h8m-8 4h5"/></svg>
+            <span><b>{account?'Ask about this item':'Sign in for product support'}</b><small>Product details, order status &amp; store support</small></span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+          </button>
         </div></article>}
       {(panel==='login'||signup)&&<form className="narrow" onSubmit={submit(async data=>{
         const credentials=Object.fromEntries(data)
@@ -265,7 +295,7 @@ function Store() {
         await restore()
         if (detail) setPanel('detail')
         else await browse()
-      })}><h1>{signup?'Create account':'Sign in'}</h1>
+      })}>{chat&&detail&&<button type="button" className="crumb" onClick={leaveChat}>← Back to item</button>}<h1>{signup?'Create account':'Sign in'}</h1>
         <label>Username<input name="handle" required autoComplete="username" pattern="[A-Za-z0-9_\-]{3,40}" title="3–40 letters, digits, underscores or hyphens"/></label>
         <label>Password<input name="password" type="password" required autoComplete={signup?'new-password':'current-password'} minLength={passwordMin} maxLength={128}/></label>
         {signup&&<small>Use {passwordMin}–128 characters.</small>}

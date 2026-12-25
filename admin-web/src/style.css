@@ -215,3 +215,12 @@ details small{margin:6px 0}
 .selectionHistory button{justify-self:start}
 .desk section>.row{margin:8px 0;border:1px solid var(--line)}
 @media(max-width:640px){.desk .criteria{grid-template-columns:1fr}.desk .criteria button{width:100%;min-height:44px}}
+
+.inbox .syncLine{display:flex;align-items:center;justify-content:space-between;padding:4px 6px 10px}
+.inbox .replyLog{max-height:42dvh;overflow:auto;overscroll-behavior:contain;border-block:1px solid var(--line);margin:14px 0;padding:14px 2px}
+.inbox .replyLog p{white-space:pre-wrap;padding:10px 14px;border-radius:3px 14px 14px;width:fit-content;max-width:88%;margin:0 0 12px;background:#f2f3f4}
+.inbox .replyLog .MERCHANT,.inbox .replyLog .BOT{margin-left:auto;border-radius:14px 3px 14px 14px;background:#edf1e6}
+.inbox .replyLog .MERCHANT{background:#e2eeff}
+.inbox .replyLog b{display:block;font-size:12px;color:#515a63}
+.inbox .replyLog small{display:block;margin-top:6px}
+.inbox textarea{width:100%;min-height:74px}

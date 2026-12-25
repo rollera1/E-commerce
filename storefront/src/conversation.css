@@ -1,0 +1,71 @@
+.detail .gallery>img,.detail .gallery button,.detail .line .solid{border-radius:10px}
+.detail .gallery>div{flex-wrap:wrap}
+.detail .gallery button{overflow:hidden}
+.detail .line{padding-block:18px}
+.detail .line>b{min-width:120px}
+.detail .line>span{font-size:19px;font-variant-numeric:tabular-nums}
+.chatPage svg,.askItem svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.detail .askItem{display:flex;align-items:center;gap:15px;width:100%;text-align:left;white-space:normal;background:#eff1e8;color:#38442b;padding:18px;border-radius:12px;margin-top:10px;transition:background .16s}
+.detail .askItem:hover{background:#e6eadc;text-decoration:none}
+.askItem span{flex:1}
+.askItem small{display:block;margin-top:3px;color:#58604b}
+.askItem svg:first-child{width:27px;height:27px}
+.chatPage{--ink:#38422c;--line:#dedfd4;--pad:clamp(18px,2.5vw,34px);height:100dvh;min-height:0;padding:0;background:#f6f6f1;display:grid;grid-template-rows:auto minmax(0,1fr)}
+.chatBar,.chatBar button,.chatBar .brand,.chatHeading,.chatBottom button,.quickAsk{display:flex;align-items:center;gap:10px}
+.chatBar{background:#fffefb;border-bottom:1px solid var(--line);padding:12px 4vw;justify-content:center;position:relative}
+.chatBar .brand{font-size:21px;padding:8px 0}
+.chatBar button{position:absolute;left:4vw;padding-inline:0;font-size:15px}
+.chatLayout{margin:clamp(18px,4vh,50px) auto;width:min(1140px,92%);display:grid;grid-template-columns:minmax(210px,27%) minmax(0,1fr);gap:clamp(24px,4vw,58px);min-height:0}
+.chatProduct{background:transparent;padding:0;overflow:auto;color:var(--ink);padding-bottom:10px}
+.chatProduct img{border-radius:16px;background:#ecece4;max-height:38vh;mix-blend-mode:multiply}
+.chatProduct h2{text-wrap:balance;margin:22px 0 12px;font-size:clamp(24px,2.2vw,32px);line-height:1.15}
+.chatProduct button{display:block;padding:14px 0;text-decoration:underline;text-underline-offset:4px;font-size:14px}
+.chatRoom{position:relative;display:flex;flex-direction:column;background:white;border:1px solid var(--line);border-radius:20px;min-height:0;box-shadow:0 10px 40px #30372208}
+.chatHeading{padding:18px var(--pad);border-bottom:1px solid var(--line);gap:14px}
+.chatMark{display:grid;place-items:center;background:var(--ink);color:white;width:45px;height:45px;border-radius:50%;flex:none}
+.chatMark svg{width:25px;height:25px}
+.chatHeading h1{font:600 20px/1.35 Arial,sans-serif;margin:0;letter-spacing:-.03em;outline:none}
+.chatHeading [role=status]:not(:empty){font-size:14px;color:#586449;padding:0}
+.chatHeading button{margin-left:auto}
+.chatLog{min-height:0;flex:1;overflow:auto;overscroll-behavior:contain;padding:var(--pad);scrollbar-width:thin}
+.bubble{border-radius:3px 18px 18px;background:#f1f2eb;padding:13px 18px;max-width:min(85%,490px);width:fit-content;line-height:1.55;margin:0;overflow-wrap:anywhere}
+.turn{margin-bottom:18px}
+.turn small,.chatBottom small,.checking,.handoff{display:block;font-size:13px;color:#656858;margin:0 0 5px}
+.bubble small{border-top:1px solid #d6dacb;margin:10px 0 0;padding-top:8px}
+.BUYER>small{text-align:right}
+.BUYER .bubble{margin-left:auto;background:var(--ink);color:white;border-radius:18px 3px 18px 18px}
+.MERCHANT .bubble{background:#edf3f6}
+.quickAsk{flex-wrap:wrap;margin-top:20px}
+.quickAsk button,.latest{font-size:14px;color:var(--ink);background:white;border:1px solid #adb69d;border-radius:25px;padding:10px 15px}
+.quickAsk button:hover,.latest:hover{background:#eff2e9;text-decoration:none}
+.latest{position:absolute;bottom:120px;align-self:center}
+.chatBottom{padding:10px var(--pad) 16px}
+.chatBottom form{display:flex;align-items:end;gap:8px;padding:8px;border-radius:18px;border:1px solid #b6bbab}
+.chatBottom form:focus-within{border-color:#59664a;box-shadow:0 0 0 3px #56604315}
+.chatBottom textarea{font:16px/1.5 Arial,sans-serif;field-sizing:content;resize:none;flex:1;min-width:0;min-height:46px;max-height:min(18dvh,145px);border:none;outline:none;padding:11px 8px;color:inherit}
+.chatBottom button{border-radius:11px;padding:11px 18px}
+.chatBottom small,.handoff{text-align:center;margin:9px 0 0}
+.chatBottom [role=alert]{color:#923c21;margin-bottom:6px}
+@media(max-width:740px){
+.chatBar{justify-content:space-between;padding:5px 16px}
+.chatBar button{position:static;font-size:14px}
+.chatBar .brand{font-size:14px;letter-spacing:.09em;gap:6px}
+.chatLayout{width:100%;margin:0;grid-template-columns:100%;grid-template-rows:auto minmax(0,1fr);gap:0}
+.chatProduct{background:#eeeee9;display:flex;gap:12px;padding:12px 16px;align-items:center}
+.chatProduct img{width:54px;height:54px;border-radius:9px}
+.chatProduct h2{font:600 15px/1.3 Arial,sans-serif;margin:0;letter-spacing:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.chatProduct strong{font-size:14px;font-weight:400}
+.chatProduct button,.chatBottom button svg{display:none}
+.chatRoom{border:0;border-radius:0}
+.chatHeading{padding-block:11px;gap:10px}
+.chatMark{width:37px;height:37px}
+.chatHeading h1{font-size:17px}
+.chatHeading [role=status]:not(:empty){font-size:13px}
+.chatBottom{padding:6px 12px max(10px,env(safe-area-inset-bottom))}
+.chatBottom small{font-size:11px}
+.chatBottom button{padding-inline:13px}
+.bubble{max-width:94%}
+.quickAsk{gap:8px}
+.quickAsk button{padding:10px 12px}
+}
+@media(max-height:540px){.chatProduct,.chatBottom small{display:none}.chatLayout{display:flex;margin:0 auto}.chatRoom{flex:1}.chatHeading{padding-block:5px}.chatBar{padding-block:0}}

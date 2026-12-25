@@ -180,7 +180,7 @@ const base = 'http://127.0.0.1:18120'
         await buy('Create an account')
         await fill({handle:random(),password:random()})
         await buy('Create account')
-        await buy('Ask about this item')
+        await buyer.waitForURL(/#support$/)
         await buyer.getByLabel('Your question').fill('More details')
         await buy('Send')
         await buyer.getByText(/Source: Product description/).waitFor()
