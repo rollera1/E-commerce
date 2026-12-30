@@ -1,9 +1,9 @@
 import {useState} from 'react'
 
 const tones=[
-  ['Warm','#ff9951','#ffda94','#fff6db'],
-  ['Neutral','#edd8aa','#fff4d6','#fffefa'],
-  ['Cool','#9dc2fe','#deeeff','#ffffff']
+  ['暖色','#ff9951','#ffda94','#fff6db'],
+  ['自然色','#edd8aa','#fff4d6','#fffefa'],
+  ['冷色','#9dc2fe','#deeeff','#ffffff']
 ]
 
 export default function Studio(){
@@ -68,8 +68,8 @@ export default function Studio(){
       </g>
       <rect width="1440" height="720" filter="url(#grain)" opacity=".095"/>
     </svg>
-    <div className="intro"><h1>A clearer desk</h1><p>Give your pens, cables and papers a place of their own.</p><a href="#collection">Shop the collection</a></div>
-    <div className="tones" role="group" aria-label="Preview lighting"><span>Light study · {tones[tone][0]}</span>
-      {tones.map(([name,,color],i)=><button key={name} type="button" aria-pressed={i===tone} aria-label={name+' light'} onClick={()=>setTone(i)}><span style={{background:color}}/></button>)}</div>
+    <div className="intro"><h1>让桌面更清爽</h1><p>笔、线材和纸张，各有归处。</p><a href="#collection">浏览商品</a></div>
+    <div className="tones" role="group" aria-label="预览灯光"><span>灯光预览 · {tones[tone][0]}</span>
+      {tones.map(([name,,color],i)=><button key={name} type="button" aria-pressed={i===tone} aria-label={name+'光'} onClick={()=>setTone(i)}><span style={{background:color}}/></button>)}</div>
   </div>
 }

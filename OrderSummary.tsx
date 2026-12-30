@@ -10,8 +10,8 @@ const money=(n:number)=>'$'+(n/100).toFixed(2)
 export default function OrderSummary({order,merchant=false}:{order:Receipt,merchant?:boolean}){
   const subtotal=order.items.reduce((sum,i)=>sum+i.quantity*i.priceMinor,0)
   return <div className="receipt">
-    <div className="receipt-meta">{merchant?'下单时间':'Placed'} {new Date(order.createdAt).toLocaleString(merchant?'zh-CN':'en-US')}
-      {order.tracking&&<span>{merchant?'物流单号':'Tracking number'} · {order.tracking}</span>}</div>
+    <div className="receipt-meta">下单时间 {new Date(order.createdAt).toLocaleString('zh-CN')}
+      {order.tracking&&<span>物流单号 · {order.tracking}</span>}</div>
     {order.items.map(item=><div className="receipt-item" key={item.sku}>
       <div><strong>{item.title}</strong>
         <small>{item.label.replace(/ · (Supplier stock|CJ warehouse)$/,'')}{merchant?' · SKU '+item.sku:''}</small>
@@ -19,9 +19,9 @@ export default function OrderSummary({order,merchant=false}:{order:Receipt,merch
       <strong>{money(item.quantity*item.priceMinor)}</strong>
     </div>)}
     <dl>
-      <dt>{merchant?'商品小计':'Subtotal'}</dt><dd>{money(subtotal)}</dd>
-      <dt>{merchant?'美国境内运费':'US shipping'}</dt><dd>{money(order.shippingMinor)}</dd>
-      <dt>{merchant?'订单合计':'Total'} (USD)</dt><dd>{money(order.totalMinor)}</dd>
+      <dt>商品小计</dt><dd>{money(subtotal)}</dd>
+      <dt>美国境内运费</dt><dd>{money(order.shippingMinor)}</dd>
+      <dt>订单合计 (USD)</dt><dd>{money(order.totalMinor)}</dd>
     </dl>
   </div>
 }

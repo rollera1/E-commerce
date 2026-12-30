@@ -19,26 +19,26 @@ export default function Checkout({version,addresses,usd,api,run,done,manage}:Pro
   const [requestKey,renew]=useState(()=>crypto.randomUUID())
 
   return <section>
-    <h2>Test checkout</h2>
-    <p>Demo only. No real payment or delivery.</p>
-    {addresses.length ? <label>Ship to
+    <h2>模拟结算</h2>
+    <p>仅供测试，不会实际扣款或发货。</p>
+    {addresses.length ? <label>配送至
       <select value={addressId} onChange={e=>{choose(e.target.value);show(undefined)}}>
         {addresses.map(a=><option value={a.id} key={a.id}>{a.street}, {a.city}, {a.state} {a.zip}</option>)}
-      </select></label> : <button onClick={manage}>Add a shipping address</button>}
+      </select></label> : <button onClick={manage}>添加收货地址</button>}
     {addressId && !quote && <button className="solid" onClick={()=>run(async()=>{
       show(await api('/api/buyer/quote','POST',{version,addressId}))
       renew(crypto.randomUUID())
-    })}>Review order</button>}
+    })}>核对订单</button>}
     {quote && <>
       {quote.items.map(i=><div key={i.sku} className="line">
         <span>{i.quantity} × {i.title} · {i.label}</span>{usd(i.quantity*i.priceMinor)}
       </div>)}
-      <div className="line">US shipping <span>{usd(quote.shippingMinor)}</span></div>
-      <div className="line"><b>Total (USD)</b>{usd(quote.totalMinor)}</div>
+      <div className="line">美国境内运费 <span>{usd(quote.shippingMinor)}</span></div>
+      <div className="line"><b>合计（美元）</b>{usd(quote.totalMinor)}</div>
       <button className="solid" onClick={()=>run(async()=>{
         await api('/api/buyer/orders','POST',{version,addressId,requestKey,quote:quote.quote})
         await done()
-      })}>Place test order</button>
+      })}>提交测试订单</button>
     </>}
   </section>
 }

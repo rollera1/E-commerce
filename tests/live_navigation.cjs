@@ -22,7 +22,7 @@ const base='http://127.0.0.1:18120'
       check(page.url()===url,'return to filtered collection')
       const gone=await page.goto(base+'/shop/products/9223372036854775807')
       assert.equal(gone.status(),404)
-      const back=page.getByRole('link',{name:'Back to shop'})
+      const back=page.getByRole('link',{name:'返回店铺'})
       await back.waitFor()
       check(await back.getAttribute('href')==='/shop/index.html','withdrawn product recovery')
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))

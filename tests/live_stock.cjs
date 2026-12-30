@@ -39,7 +39,7 @@ const headers={Origin:base,'X-Shop-Request':'1'}
       for(const key of ['factoryQty','warehouseQty','syncError','origin','supply','syncedAt'])assert.ok(!(key in publicRow))
       assert.equal(publicRow.available,v.available)
       await buyer.goto(base+'/shop/products/'+item.id)
-      await buyer.getByRole('button',{name:v.available?'Sign in to add':'Sold out'}).waitFor()
+      await buyer.getByRole('button',{name:v.available?'登录后加购':'已售罄'}).waitFor()
       await page.getByRole('button',{name:'退出登录'}).click()
       await page.getByText('商家登录').waitFor()
       await page.close()

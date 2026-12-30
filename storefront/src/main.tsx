@@ -1,7 +1,7 @@
 import OrderSummary,{type Receipt} from '../../OrderSummary'
 import Studio from './Studio'
 import React, {useEffect, useState} from 'react'
-import Support, {OrderHelp} from './Support'
+import Support, {OrderHelp,orderLabel} from './Support'
 import {createRoot} from 'react-dom/client'
 import Checkout, {type Order} from './Checkout'
 import './store.css'
@@ -19,7 +19,7 @@ const buyer = '/api/buyer'
 const session = buyer+'/sessions'
 const empty:Cart = {version:0,items:[]}
 
-const categories:Record<string,string>={desk:'Desk essentials',cable:'Cable storage',pens:'Pen holders & cases',stands:'Stands & risers',lighting:'Desk lamps'}
+const categories:Record<string,string>={desk:'桌面用品',cable:'线材收纳',pens:'笔筒与笔袋',stands:'支架与增高架',lighting:'台灯'}
 const defaults={category:'',sort:'featured',available:false}
 function Store() {
   const [options,setOptions]=useState(defaults)
@@ -79,11 +79,11 @@ function Store() {
       signal:path.startsWith('/api/buyer/support/')?AbortSignal.timeout(method==='GET'?12000:45000):undefined})
     if (res.status===401) {
       clear()
-      throw Error(path===session?'Check your username and password.':'Please sign in again.')
+      throw Error(path===session?'请检查用户名和密码。':'请重新登录。')
     }
-    if (!res.ok) throw Error(res.status===409 ? (path.endsWith('/accounts')?'Username already taken.':'Availability changed. Reopen your cart to refresh.') :
-      res.status===429?'Too many attempts. Try again in a minute.':res.status===404?'This item is no longer available.':
-      res.status===400?'Check your entries and try again.':'Service unavailable. Please try again.')
+    if (!res.ok) throw Error(res.status===409 ? (path.endsWith('/accounts')?'该用户名已被使用。':'库存已变动，请重新打开购物车。') :
+      res.status===429?'操作频繁，请稍后再试。':res.status===404?'该商品已下架。':
+      res.status===400?'请检查填写内容后重试。':'服务暂不可用，请稍后重试。')
     return res.headers.get('content-type')?.includes('json') ? res.json() : undefined
   }
 
@@ -91,7 +91,7 @@ function Store() {
     setBusy(true)
     setNotice('')
     try { await work() }
-    catch (e) { setNotice(e instanceof Error?e.message:'Please try again.') }
+    catch (e) { setNotice(e instanceof Error?e.message:'请重试。') }
     finally { setBusy(false) }
   }
 
@@ -108,7 +108,7 @@ function Store() {
       return
     }
     const res=await fetch(products+'?'+params)
-    if(!res.ok)throw Error('Unable to load this collection. Try Shop to start again.')
+    if(!res.ok)throw Error('商品加载失败，请返回全部商品重试。')
     const list=await res.json()
     setMore(res.headers.get('X-Has-Next')==='true')
     setItems(list)
@@ -220,71 +220,71 @@ function Store() {
     product={detail.id} title={detail.title} price={usd(Math.min(...detail.variants.map(v=>v.priceMinor)))}
     multiple={new Set(detail.variants.map(v=>v.priceMinor)).size>1} api={api} back={leaveChat}/>
   return <fieldset disabled={busy} className={home?'home':''}>
-    <div className="banner">U.S. storefront &nbsp; · &nbsp; Demo checkout only</div>
+    <div className="banner">美国站 &nbsp; · &nbsp; 仅支持模拟结算</div>
     <header>
           <form key={query} className="search" onSubmit={submit(async data=>browse(String(data.get('q')).trim()))}>
-            <input name="q" aria-label="Search products" placeholder="Search products" maxLength={100} defaultValue={query}/>
-            <button>Search</button>
+            <input name="q" aria-label="搜索商品" placeholder="搜索商品" maxLength={100} defaultValue={query}/>
+            <button>搜索</button>
           </form>
       <button className="brand" onClick={()=>{open('shop');window.scrollTo(0,0)}}><i aria-hidden="true"/>Field Supply</button>
-      <nav aria-label="Account and bag">
-        <button onClick={()=>open('addresses')}><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 22v-2a8 7 0 0 1 16 0v2"/></svg>{account?'Account':'Sign in'}</button>
-        {account&&<button onClick={()=>run(showOrders)}>Orders</button>}
-        <button onClick={()=>open('cart')}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16l1 15H3L4 7ZM8 9V6a4 4 0 0 1 8 0v3"/></svg>Bag ({cart.items.reduce((s,l)=>s+l.quantity,0)})</button>
+      <nav aria-label="账户与购物车">
+        <button onClick={()=>open('addresses')}><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="7" r="4"/><path d="M4 22v-2a8 7 0 0 1 16 0v2"/></svg>{account?'我的账户':'登录'}</button>
+        {account&&<button onClick={()=>run(showOrders)}>我的订单</button>}
+        <button onClick={()=>open('cart')}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h16l1 15H3L4 7ZM8 9V6a4 4 0 0 1 8 0v3"/></svg>购物车 ({cart.items.reduce((s,l)=>s+l.quantity,0)})</button>
       </nav>
     </header>
-    <nav className="categories" aria-label="Browse">
-      <button onClick={()=>home?document.getElementById('collection')?.scrollIntoView():open('shop')}>Shop</button>
+    <nav className="categories" aria-label="浏览商品">
+      <button onClick={()=>home?document.getElementById('collection')?.scrollIntoView():open('shop')}>全部商品</button>
       {Object.entries(categories).map(([key,label])=><button key={key} aria-pressed={options.category===key&&panel==='shop'} onClick={()=>run(()=>browse('',0,{...defaults,category:key}))}>{label}</button>)}
-      <button aria-expanded={guide} onClick={()=>setGuide(!guide)}>Buying guide</button>
+      <button aria-expanded={guide} onClick={()=>setGuide(!guide)}>选购指南</button>
     </nav>
-    {guide&&<aside><h2>Organizing your desk</h2><p>Keep everyday pens within reach, group spare cables in a case and use a riser to free up space under your screen.</p><p>Shopping in the United States? Prices are in USD. Review shipping costs before placing a test order. No payment or delivery takes place.</p><button onClick={()=>setGuide(false)}>Close guide</button></aside>}
+    {guide&&<aside><h2>如何整理桌面</h2><p>把常用的笔放在手边，备用线材集中收纳，用增高架腾出显示器下方的空间。</p><p>美国站以美元计价。提交测试订单前请核对运费，系统不会实际扣款或发货。</p><button onClick={()=>setGuide(false)}>关闭指南</button></aside>}
     <main className={panel}>
       {home&&<Studio/>}
-      <div role="status">{notice || (busy?'Loading…':'')}</div>
+      <div role="status">{notice || (busy?'加载中…':'')}</div>
       {panel==='shop' && <>
-        <div className="heading" id="collection"><h2>{query?'Search results':categories[options.category]||'The collection'}</h2>
+        <div className="heading" id="collection"><h2>{query?'搜索结果':categories[options.category]||'全部商品'}</h2>
           <div className="filters">
-            <label><input type="checkbox" checked={options.available} onChange={e=>filter({...options,available:e.target.checked})}/> In stock only</label>
-            <select aria-label="Sort products" value={options.sort} onChange={e=>filter({...options,sort:e.target.value})}>
-              <option value="featured">Featured first</option><option value="new">Newest first</option>
-              <option value="low">Price: low to high</option><option value="high">Price: high to low</option>
+            <label><input type="checkbox" checked={options.available} onChange={e=>filter({...options,available:e.target.checked})}/> 仅看有货</label>
+            <select aria-label="商品排序" value={options.sort} onChange={e=>filter({...options,sort:e.target.value})}>
+              <option value="featured">精选优先</option><option value="new">最新上架</option>
+              <option value="low">价格从低到高</option><option value="high">价格从高到低</option>
             </select>
           </div>
-          {filtered&&<button onClick={()=>open('shop')}>Clear search</button>}
+          {filtered&&<button onClick={()=>open('shop')}>清除筛选</button>}
         </div>
         <div className="grid">{items.map(p=><a className="tile" key={p.id} href={'/shop/products/'+p.id}>
-          <img loading="lazy" src={products+'/'+p.id+'/image'} alt=""/>{(p.featured||!p.available)&&<span className="flag">{p.available?'Our pick':'Sold out'}</span>}<div><b>{p.title}</b><span>{usd(p.priceMinor)}</span></div></a>)}</div>
-        {!busy&&!items.length&&<p className="empty">{filtered?'No matches. Try another search.':'No products available right now.'}</p>}
-        <nav>{page>0&&<button onClick={()=>run(()=>browse(query,page-1,options))}>Previous</button>}
-          {more&&<button onClick={()=>run(()=>browse(query,page+1,options))}>Next</button>}</nav>
+          <img loading="lazy" src={products+'/'+p.id+'/image'} alt=""/>{(p.featured||!p.available)&&<span className="flag">{p.available?'精选':'已售罄'}</span>}<div><b>{p.title}</b><span>{usd(p.priceMinor)}</span></div></a>)}</div>
+        {!busy&&!items.length&&<p className="empty">{filtered?'没有匹配的商品，请换个关键词试试。':'暂无在售商品。'}</p>}
+        <nav>{page>0&&<button onClick={()=>run(()=>browse(query,page-1,options))}>上一页</button>}
+          {more&&<button onClick={()=>run(()=>browse(query,page+1,options))}>下一页</button>}</nav>
       </>}
       {panel==='unavailable' && <div className="empty">
-        <h1>Item unavailable</h1>
-        <p>This item is no longer available. Browse the collection to find another option.</p>
-        <a className="solid" href="/shop/index.html">Back to shop</a>
+        <h1>商品已下架</h1>
+        <p>该商品已下架，请浏览其他商品。</p>
+        <a className="solid" href="/shop/index.html">返回店铺</a>
       </div>}
       {panel==='detail' && detail && <article>
         <div className="gallery">
           <img alt={detail.title} src={photo?products+'/'+detail.id+'/image?slot='+photo:'data:image/png;base64,'+detail.image}/>
-          {!!detail.photos?.length&&<><div>{[0,...detail.photos].map(slot=><button key={slot} aria-label={'View photo '+(slot+1)} aria-pressed={photo===slot} onClick={()=>setPhoto(slot)}>
+          {!!detail.photos?.length&&<><div>{[0,...detail.photos].map(slot=><button key={slot} aria-label={'查看图片 '+(slot+1)} aria-pressed={photo===slot} onClick={()=>setPhoto(slot)}>
             <img src={products+'/'+detail.id+'/image?slot='+slot} alt=""/></button>)}</div>
-            <small>Photos may show other colors or accessories. Choose from the options listed.</small></>}
+            <small>图片可能展示其他颜色或配件，请以可选规格为准。</small></>}
         </div>
-        <div><button className="crumb" onClick={backToShop}>← Back to shop</button><h1>{detail.title}</h1><p>{detail.description}</p><h2>Choose an option</h2>
+        <div><button className="crumb" onClick={backToShop}>← 返回店铺</button><h1>{detail.title}</h1><p>{detail.description}</p><h2>选择规格</h2>
           {detail.variants.map(v=>{
             const n=cart.items.find(l=>l.sku===v.sku)?.quantity??0
-            return <div className="line" key={v.sku}><b><span>{v.label.replace(/ · (Supplier stock|CJ warehouse)$/,'')}</span><small>{v.available>0?v.available+' available':'Out of stock'}</small></b><span>{usd(v.priceMinor)}</span>
+            return <div className="line" key={v.sku}><b><span>{v.label.replace(/ · (Supplier stock|CJ warehouse)$/,'')}</span><small>{v.available>0?v.available+' 件可售':'无货'}</small></b><span>{usd(v.priceMinor)}</span>
               <button className="solid" disabled={n>=Math.min(99,v.available)} onClick={()=>number(v.sku,n+1)}>
-                {!v.available?'Sold out':!account?'Sign in to add':n>=Math.min(99,v.available)?'Limit reached':'Add to bag'}</button></div>
+                {!v.available?'已售罄':!account?'登录后加购':n>=Math.min(99,v.available)?'已达限购数量':'加入购物车'}</button></div>
           })}
-          <button className="askItem" aria-label={account?'Ask about this item':'Sign in for product support'} onClick={()=>{
+          <button className="askItem" aria-label={account?'咨询商品':'登录后咨询客服'} onClick={()=>{
             history.pushState({fromItem:true},'', '#support')
             setChat(true)
             if(!account)setPanel('login')
           }}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 18a9 9 0 1 1 4 2l-6 1zM8 10h8m-8 4h5"/></svg>
-            <span><b>{account?'Ask about this item':'Sign in for product support'}</b><small>Product details, order status &amp; store support</small></span>
+            <span><b>{account?'咨询商品':'登录后咨询客服'}</b><small>商品详情、订单进度与售后咨询</small></span>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
           </button>
         </div></article>}
@@ -295,74 +295,74 @@ function Store() {
         await restore()
         if (detail) setPanel('detail')
         else await browse()
-      })}>{chat&&detail&&<button type="button" className="crumb" onClick={leaveChat}>← Back to item</button>}<h1>{signup?'Create account':'Sign in'}</h1>
-        <label>Username<input name="handle" required autoComplete="username" pattern="[A-Za-z0-9_\-]{3,40}" title="3–40 letters, digits, underscores or hyphens"/></label>
-        <label>Password<input name="password" type="password" required autoComplete={signup?'new-password':'current-password'} minLength={passwordMin} maxLength={128}/></label>
-        {signup&&<small>Use {passwordMin}–128 characters.</small>}
-        <button className="solid">{signup?'Create account':'Sign in'}</button>
-        <button type="button" onClick={()=>{setNotice('');setPanel(signup?'login':'register')}}>{signup?'Back to sign in':'Create an account'}</button>
+      })}>{chat&&detail&&<button type="button" className="crumb" onClick={leaveChat}>← 返回商品</button>}<h1>{signup?'注册':'登录'}</h1>
+        <label>用户名<input name="handle" required autoComplete="username" pattern="[A-Za-z0-9_\-]{3,40}" title="3–40 位英文字母、数字、下划线或连字符"/></label>
+        <label>密码<input name="password" type="password" required autoComplete={signup?'new-password':'current-password'} minLength={passwordMin} maxLength={128}/></label>
+        {signup&&<small>密码长度为 {passwordMin}–128 个字符。</small>}
+        <button className="solid">{signup?'注册':'登录'}</button>
+        <button type="button" onClick={()=>{setNotice('');setPanel(signup?'login':'register')}}>{signup?'返回登录':'注册新账户'}</button>
       </form>}
-      {panel==='cart' && <><h1>Your bag</h1>
-        {!cart.items.length&&<p>Your bag is empty.</p>}
+      {panel==='cart' && <><h1>购物车</h1>
+        {!cart.items.length&&<p>购物车是空的。</p>}
         {cart.items.map(l=><div className="line" key={l.sku}>
           <b>{l.title||l.sku} <small>{l.label}</small>
-            {l.quantity>l.available&&<small className="stockWarning">{l.available?'Only '+l.available+' left. Reduce quantity to continue.':'Out of stock. Remove this item to continue.'}</small>}</b>
-          <span>{l.available<l.quantity?'Unavailable':usd(l.quantity*l.priceMinor)}</span>
-          <nav><button aria-label="Decrease" disabled={l.quantity===1||!l.available} onClick={()=>number(l.sku,Math.min(l.available,l.quantity-1))}>−</button>
-            {l.quantity}<button aria-label="Increase" disabled={l.quantity>=Math.min(99,l.available)} onClick={()=>number(l.sku,l.quantity+1)}>+</button>
-            <button onClick={()=>number(l.sku,0)}>Remove</button></nav></div>)}
-        {unavailable&&<button className="refreshBag" onClick={()=>open('cart')}>Refresh availability</button>}
-        {!!cart.items.length&&!unavailable&&<div className="bagTotal"><b>Subtotal</b><strong>{usd(cart.items.reduce((sum,l)=>sum+l.priceMinor*l.quantity,0))}</strong></div>}
+            {l.quantity>l.available&&<small className="stockWarning">{l.available?'仅剩 '+l.available+' 件，请减少数量后继续。':'商品已缺货，请移除后继续。'}</small>}</b>
+          <span>{l.available<l.quantity?'暂不可用':usd(l.quantity*l.priceMinor)}</span>
+          <nav><button aria-label="减少数量" disabled={l.quantity===1||!l.available} onClick={()=>number(l.sku,Math.min(l.available,l.quantity-1))}>−</button>
+            {l.quantity}<button aria-label="增加数量" disabled={l.quantity>=Math.min(99,l.available)} onClick={()=>number(l.sku,l.quantity+1)}>+</button>
+            <button onClick={()=>number(l.sku,0)}>移除</button></nav></div>)}
+        {unavailable&&<button className="refreshBag" onClick={()=>open('cart')}>刷新库存</button>}
+        {!!cart.items.length&&!unavailable&&<div className="bagTotal"><b>商品小计</b><strong>{usd(cart.items.reduce((sum,l)=>sum+l.priceMinor*l.quantity,0))}</strong></div>}
         {!!cart.items.length&&!unavailable && <Checkout key={cart.version} version={cart.version} addresses={addresses}
           usd={usd} api={api} run={run} manage={()=>open('addresses')} done={showOrders}/>}
-        <button onClick={()=>open('shop')}>Continue shopping</button></>}
-      {panel==='orders' && <><h1>Your orders</h1>
+        <button onClick={()=>open('shop')}>继续购物</button></>}
+      {panel==='orders' && <><h1>我的订单</h1>
         <form key={orderNumber} className="order-lookup" onSubmit={submit(async data=>{
           const n=String(data.get('number')).trim().replace(/^#/,'')
-          if(n&&!/^[1-9][0-9]{0,14}$/.test(n))throw Error('Enter a valid order number.')
+          if(n&&!/^[1-9][0-9]{0,14}$/.test(n))throw Error('请输入有效的订单号。')
           await showOrders(n)
         })}>
-          <input type="search" name="number" aria-label="Order number" placeholder="Order number" defaultValue={orderNumber}/>
-          <button className="solid">Find order</button>
-          {orderNumber&&<button type="button" onClick={()=>run(showOrders)}>All orders</button>}
+          <input type="search" name="number" aria-label="订单号" placeholder="订单号" defaultValue={orderNumber}/>
+          <button className="solid">查询订单</button>
+          {orderNumber&&<button type="button" onClick={()=>run(showOrders)}>全部订单</button>}
         </form>
-        {!orders.length && <p>{orderNumber?'No matching order. Check the order number.':'No orders yet.'}</p>}
+        {!orders.length && <p>{orderNumber?'未找到订单，请核对订单号。':'暂无订单。'}</p>}
         {orders.map(o=><div className="line" key={o.id}>
-          <b>Order #{o.id}</b><span>{usd(o.totalMinor)}</span><span>{o.status}</span>
-          {o.tracking && receipt?.id!==o.id && <span>Tracking {o.tracking}</span>}
+          <b>订单 #{o.id}</b><span>{usd(o.totalMinor)}</span><span>{orderLabel(o.status)}</span>
+          {o.tracking && receipt?.id!==o.id && <span>物流单号 {o.tracking}</span>}
           <button aria-expanded={receipt?.id===o.id} onClick={()=>run(async()=>{
             showReceipt(receipt?.id===o.id?undefined:await api(buyer+'/orders/'+o.id))
-          })}>{receipt?.id===o.id?'Hide details':'View details'}</button>
+          })}>{receipt?.id===o.id?'收起详情':'查看详情'}</button>
           <OrderHelp key={o.status} id={o.id} api={api}/>
           {o.status==='PENDING' && <>
-            <button className="solid" onClick={()=>act(o.id,'test-payment')}>Simulate payment</button>
-            <button onClick={()=>act(o.id,'cancel')}>Cancel order</button></>}
-          {o.status==='SHIPPED' && <button onClick={()=>act(o.id,'complete')}>Confirm receipt</button>}
+            <button className="solid" onClick={()=>act(o.id,'test-payment')}>模拟付款</button>
+            <button onClick={()=>act(o.id,'cancel')}>取消订单</button></>}
+          {o.status==='SHIPPED' && <button onClick={()=>act(o.id,'complete')}>确认收货</button>}
           {receipt?.id===o.id&&<OrderSummary order={receipt}/>}
         </div>)}</>}
-      {panel==='addresses' && <><div className="heading"><h1>Shipping addresses</h1>
-        <button onClick={()=>run(async()=>{await api(session+'/current','DELETE');clear()})}>Sign out</button></div>
+      {panel==='addresses' && <><div className="heading"><h1>收货地址</h1>
+        <button onClick={()=>run(async()=>{await api(session+'/current','DELETE');clear()})}>退出登录</button></div>
         <article><div><strong>{account}</strong>
           {addresses.map(a=><div key={a.id} className="line"><p>{a.recipient}<br/>{a.street} {a.unit}<br/>{a.city}, {a.state} {a.zip}</p>
-            <button onClick={()=>edit(a)}>Edit</button></div>)}</div>
+            <button onClick={()=>edit(a)}>编辑</button></div>)}</div>
           <form className="narrow" key={editing?.id||addressId} onSubmit={submit(async data=>{
             const input=Object.fromEntries(data)
             await api(buyer+'/addresses/'+(editing?.id||addressId),'PUT',{...input,state:String(input.state).toUpperCase(),country:'US'})
             setAddresses(await api(buyer+'/addresses'))
-            edit(undefined);newId(crypto.randomUUID());setNotice('Address saved.')
-          })}><h2>{editing?'Edit address':'Add a US address'}</h2>
-            {([['recipient','Full name','name',100],['street','Street address','address-line1',140],
-              ['unit','Apartment or suite (optional)','address-line2',64],['city','City','address-level2',80],
-              ['state','State (two letters)','address-level1',2],['zip','ZIP code','postal-code',10]] as const).map(([name,label,auto,max])=>
+            edit(undefined);newId(crypto.randomUUID());setNotice('地址已保存。')
+          })}><h2>{editing?'编辑地址':'新增美国收货地址'}</h2>
+            {([['recipient','收件人姓名','name',100],['street','街道地址','address-line1',140],
+              ['unit','公寓或房间号（选填）','address-line2',64],['city','城市','address-level2',80],
+              ['state','州（两位字母）','address-level1',2],['zip','邮政编码','postal-code',10]] as const).map(([name,label,auto,max])=>
               <label key={name}>{label}<input name={name} defaultValue={editing?.[name]} required={name!=='unit'}
                 autoComplete={auto} maxLength={max} pattern={name==='zip'?'[0-9]{5}(-[0-9]{4})?':name==='state'?'[a-zA-Z]{2}':undefined}/></label>)}
-            <button className="solid">Save address</button>
-            {editing&&<button type="button" onClick={()=>edit(undefined)}>Cancel</button>}
+            <button className="solid">保存地址</button>
+            {editing&&<button type="button" onClick={()=>edit(undefined)}>取消</button>}
           </form></article></>}
     </main><footer><b>Field Supply</b>
-      <button aria-expanded={policy} onClick={()=>setPolicy(!policy)}>Shipping & returns</button>
-      <span>United States · USD</span></footer>
-    {policy&&<aside><h2>Shipping & returns</h2><p>This US demo store uses a $5 flat shipping fee at checkout. Test orders never charge a card or ship a package. No return is needed.</p><button onClick={()=>setPolicy(false)}>Close</button></aside>}
+      <button aria-expanded={policy} onClick={()=>setPolicy(!policy)}>配送与退货</button>
+      <span>美国 · 美元</span></footer>
+    {policy&&<aside><h2>配送与退货</h2><p>美国站测试订单统一收取 5 美元模拟运费。不会实际扣款或发货，无需退货。</p><button onClick={()=>setPolicy(false)}>关闭</button></aside>}
   </fieldset>
 }
 createRoot(document.getElementById('root')!).render(<Store/>)

@@ -1,5 +1,8 @@
 import {useEffect,useState,useRef} from 'react'
 
+const labels:Record<string,string>={PENDING:'待付款',PAID:'已付款',SHIPPED:'已发货',COMPLETED:'已完成',EXPIRED:'已超时',CANCELLED:'已取消'}
+export const orderLabel=(status:string)=>labels[status]??status
+
 type Thread={state:string,messages:{id:number,sender:string,body:string,evidence?:string}[]}
 type Props={product:number,title:string,price:string,multiple:boolean,back:()=>void,api:(path:string,method?:string,data?:unknown)=>Promise<Thread>}
 
@@ -10,11 +13,11 @@ export function OrderHelp({id,api}:{id:number,api:(path:string)=>Promise<{status
     pending(true)
     try {
       const order=await api('/api/buyer/support/orders/'+id)
-      show('Order #'+id+' is '+order.status.toLowerCase()+'. '+
-        (order.tracking?'Tracking number: '+order.tracking+'.':'No tracking number is available yet.'))
-    } catch {show('Order information is unavailable.')}
+      show('订单 #'+id+ '：'+orderLabel(order.status)+'。'+
+        (order.tracking?'物流单号：'+order.tracking+'.':'暂无物流单号。'))
+    } catch {show('暂时无法获取订单信息。')}
     finally {pending(false)}
-  }}>Where is my order?</button>
+  }}>查询订单进度</button>
     {message&&<p role="status">{message}</p>}</div>
 }
 
@@ -36,7 +39,7 @@ export default function Support({product,title,price,multiple,api,back}:Props) {
   const locked=!!sending||!thread
   useEffect(()=>{
     const prior=document.title
-    document.title='Product support · '+title
+    document.title='商品客服 · '+title
     document.getElementById('chatTitle')?.focus()
     return ()=>{document.title=prior}
   },[title])
@@ -98,51 +101,51 @@ export default function Support({product,title,price,multiple,api,back}:Props) {
   }
   return <main className="chatPage">
     <div className="chatBar">
-      <button onClick={back}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>Back to item</button>
+      <button onClick={back}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>返回商品</button>
       <span className="brand"><i aria-hidden="true"/>Field Supply</span>
     </div>
     <div className="chatLayout">
       <aside className="chatProduct">
         <img src={'/api/store/products/'+product+'/image'} alt=""/>
-        <div><h2>{title}</h2><strong>{multiple?'From ':''}{price}</strong></div>
-        <button onClick={back}>View product</button>
+        <div><h2>{title}</h2><strong>{price}{multiple?' 起':''}</strong></div>
+        <button onClick={back}>查看商品</button>
       </aside>
       <div className="chatRoom">
         <div className="chatHeading">
           <span className="chatMark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 18a9 9 0 1 1 4 2l-6 1zM8 10h8m-8 4h5"/></svg></span>
-          <div><h1 tabIndex={-1} id="chatTitle">Product support</h1>
-            <div role="status">{offline?'Reconnecting…':!thread?'Loading conversation…':human?
-              thread.state==='WAITING'?'Waiting for the store team':'Store team joined':'Product assistant'}</div>
+          <div><h1 tabIndex={-1} id="chatTitle">商品客服</h1>
+            <div role="status">{offline?'正在重新连接…':!thread?'正在加载会话…':human?
+              thread.state==='WAITING'?'等待人工客服接入':'人工客服已接入':'智能客服'}</div>
           </div>
-          {offline&&!failed&&<button onClick={()=>reload(retry+1)}>Retry</button>}
+          {offline&&!failed&&<button onClick={()=>reload(retry+1)}>重试</button>}
         </div>
-        <div className="chatLog" role="log" aria-label="Messages" ref={list} tabIndex={0}
+        <div className="chatLog" role="log" aria-label="对话记录" ref={list} tabIndex={0}
           onScroll={e=>{const el=e.currentTarget;follow.current=el.scrollHeight-el.scrollTop-el.clientHeight<60;if(follow.current)flag(false)}}>
           {thread&&!thread.messages.length&&<>
-            <div className="bubble">Hi! What would you like to know about this item? I can also check an order if you have its number.</div>
-            {!sending&&!text&&<div className="quickAsk">{['More details','Where is my order?','Talk to a human'].map(q=>
-              <button key={q} onClick={()=>void send(q,crypto.randomUUID())}>{q}</button>)}</div>}
+            <div className="bubble">你好！想了解这件商品的哪些信息？提供订单号也可以查询订单进度。</div>
+            {!sending&&!text&&<div className="quickAsk">{[['More details','了解详情'],['Where is my order?','查询订单进度'],['Talk to a human','转人工客服']].map(([q,label])=>
+              <button key={q} onClick={()=>void send(q,crypto.randomUUID())}>{label}</button>)}</div>}
           </>}
           {thread?.messages.map(m=><div key={m.id} className={'turn '+m.sender}>
-            <small>{m.sender==='BUYER'?'You':m.sender==='BOT'?'Product assistant':'Store team'}</small>
-            <p className="bubble">{m.body}{m.evidence&&<small>Source: {m.evidence}</small>}</p>
+            <small>{m.sender==='BUYER'?'我':m.sender==='BOT'?'智能客服':'人工客服'}</small>
+            <p className="bubble">{m.body}{m.evidence&&<small>来源： {m.evidence}</small>}</p>
           </div>)}
-          {sending&&<><div className="turn BUYER"><small>You</small><p className="bubble">{sending}</p></div>
-            <div className="checking">{human?'Sending…':'Checking your question…'}</div></>}
-          {human&&<div className="handoff">Store team replies appear here automatically.</div>}
+          {sending&&<><div className="turn BUYER"><small>我</small><p className="bubble">{sending}</p></div>
+            <div className="checking">{human?'发送中…':'正在查询…'}</div></>}
+          {human&&<div className="handoff">人工客服的回复会自动显示在这里。</div>}
         </div>
-        {unread&&<button className="latest" onClick={bottom}>New messages ↓</button>}
+        {unread&&<button className="latest" onClick={bottom}>新消息 ↓</button>}
         <div className="chatBottom">
-          {failed&&<div role="alert">Delivery unconfirmed. Send again to retry.</div>}
+          {failed&&<div role="alert">尚未确认送达，请重新发送。</div>}
           <form onSubmit={e=>{e.preventDefault();void send(text)}}>
-            <textarea ref={input} rows={1} placeholder="Ask about this item or order #123" aria-label="Your question"
+            <textarea ref={input} rows={1} placeholder="咨询商品或输入订单号，例如 #123" aria-label="你的问题"
               maxLength={600} disabled={locked} value={text} onKeyDown={e=>{
                 if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send(text)}
               }} onChange={e=>{setText(e.target.value);newId(crypto.randomUUID());fail(false)}}/>
-            <button disabled={locked||!text.trim()} aria-label="Send" className="solid">Send
+            <button disabled={locked||!text.trim()} aria-label="发送" className="solid">发送
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
           </form>
-          <small>{text.length>500?text.length+' / 600':'For your privacy, leave out payment details and passwords.'}</small>
+          <small>{text.length>500?text.length+' / 600':'请勿发送支付信息或密码。'}</small>
         </div>
       </div>
     </div>

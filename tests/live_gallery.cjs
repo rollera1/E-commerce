@@ -78,7 +78,7 @@ async function check(browser,width,pass){
     await dialog.waitFor({state:'hidden'})
     await buyer.goto(base+'/shop/products/'+id)
     for(const [index,color] of [1,3].entries()){
-      await buyer.getByRole('button',{name:'View photo '+(index+2)}).click()
+      await buyer.getByRole('button',{name:'查看图片 '+(index+2)}).click()
       await buyer.locator('.gallery>img').evaluate(i=>i.decode())
       const actual=await buyer.request.get(store+'/image?slot='+(index+1))
       assert.equal((await actual.body()).toString('base64'),colors[color])

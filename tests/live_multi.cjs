@@ -13,11 +13,11 @@ const fill = async (page,values)=>{
 }
 
 async function loginBuyer(page) {
-  await button(page,'Sign in')
-  await button(page,'Create an account')
+  await button(page,'登录')
+  await button(page,'注册新账户')
   await fill(page,{handle:randomBytes(10).toString('hex'),password:randomBytes(16).toString('hex')})
-  await button(page,'Create account')
-  await page.getByRole('button',{name:'Account',exact:true}).waitFor()
+  await button(page,'注册')
+  await page.getByRole('button',{name:'我的账户',exact:true}).waitFor()
 }
 
 // 独立商品、独立买家，覆盖跨商品预留和订单重放。
@@ -66,19 +66,19 @@ async function loginBuyer(page) {
       let n=0
       for(const id of products){
         await buyer.goto(base+'/shop/products/'+id)
-        await buyer.getByRole('button',{name:'Add to bag',exact:true}).click({timeout:18000}).catch(async e=>{
+        await buyer.getByRole('button',{name:'加入购物车',exact:true}).click({timeout:18000}).catch(async e=>{
           console.log(id,await buyer.getByRole('button').allTextContents())
           throw e
         })
-        await buyer.getByRole('button',{name:'Bag ('+(++n)+')',exact:true}).waitFor()
+        await buyer.getByRole('button',{name:'购物车 ('+(++n)+')',exact:true}).waitFor()
       }
       if(action==='cancel'){
-        await button(buyer,'Add a shipping address')
+        await button(buyer,'添加收货地址')
         await fill(buyer,{recipient:'Test Buyer',street:'1 Sample Street',city:'Demo',state:'MA',zip:'01234'})
-        await button(buyer,'Save address')
-        await buyer.getByText('Address saved.').waitFor()
+        await button(buyer,'保存地址')
+        await buyer.getByText('地址已保存。').waitFor()
       }
-      await button(buyer,'Bag (2)')
+      await button(buyer,'购物车 (2)')
       if(action==='cancel'){
         const url=catalog+'/'+products[1]
         const set=async onHand=>{
@@ -87,21 +87,21 @@ async function loginBuyer(page) {
             data:{stockVersion:v.stockVersion,onHand}})).status(),200)
         }
         await set(0)
-        await button(buyer,'Bag (2)')
-        await buyer.getByText(/Out of stock. Remove this item/).waitFor()
-        assert.equal(await buyer.getByText('Review order').count(),0)
+        await button(buyer,'购物车 (2)')
+        await buyer.getByText(/商品已缺货，请移除后继续/).waitFor()
+        assert.equal(await buyer.getByText('核对订单').count(),0)
         await fit(buyer)
         if(process.argv.includes('--capture'))await buyer.screenshot({path:'.runtime/cart-stock.png'})
         await set(3)
-        await button(buyer,'Refresh availability')
+        await button(buyer,'刷新库存')
         await buyer.locator('.bagTotal').getByText('$21.75').waitFor()
         console.log('stock warning and refresh PASS')
       }
-      await button(buyer,'Review order')
-      await buyer.getByText('Place test order').waitFor()
+      await button(buyer,'核对订单')
+      await buyer.getByText('提交测试订单').waitFor()
       await fit(buyer)
       const wait=buyer.waitForResponse(r=>r.url()===orders&&r.request().method()==='POST')
-      await button(buyer,'Place test order')
+      await button(buyer,'提交测试订单')
       const created=await wait
       const order=await created.json()
       assert.equal(order.totalMinor,2675)
@@ -109,9 +109,9 @@ async function loginBuyer(page) {
       const duplicate=await (await post(buyer,orders,created.request().postDataJSON())).json()
       assert.equal(duplicate.id,order.id)
       await checkStock(3,1)
-      await button(buyer,action==='cancel'?'Cancel order':'Simulate payment')
+      await button(buyer,action==='cancel'?'取消订单':'模拟付款')
       const status=action==='cancel'?'CANCELLED':'PAID'
-      await buyer.getByText(status,{exact:true}).waitFor()
+      await buyer.getByText(action==='cancel'?'已取消':'已付款',{exact:true}).waitFor()
       const replay=await (await post(buyer,orders+'/'+order.id+'/test-payment',{})).json()
       assert.equal(replay.status,status)
       await checkStock(action==='cancel'?3:2,0)

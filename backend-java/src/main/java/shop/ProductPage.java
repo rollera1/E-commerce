@@ -31,7 +31,7 @@ class ProductPage {
                 """, (rs,n)->render(id,rs.getString(1),rs.getString(2)), id);
         if (pages.isEmpty()) {
             response.setStatus(NOT_FOUND.value());
-            return template.replace("<title>", "<meta name=\"robots\" content=\"noindex\"><title>Item unavailable · ")
+            return template.replace("<title>", "<meta name=\"robots\" content=\"noindex\"><title>商品已下架 · ")
                     .replace("<body>", "<body data-unavailable>");
         }
         return pages.getFirst();
